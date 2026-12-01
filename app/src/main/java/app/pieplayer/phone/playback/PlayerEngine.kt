@@ -97,12 +97,18 @@ object PlayerEngine {
     private var playlist: List<MediaEntry> = emptyList()
     private var index = -1
 
+    /** Subtitle files the viewer opened by hand for the current file. */
+    private var manualSubtitles: List<String> = emptyList()
+    private var manualSubtitlesFor: String? = null
+
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state
     private val _position = MutableStateFlow(0L)
     val position: StateFlow<Long> = _position
 
     private var startedOk = false
+    private var loadStartedAt = 0L
+    private var firstOutputLogged = false
     private var seekGuardUntil = 0L
     private var lastSaveAt = 0L
     private var pendingAudioTrack = Progress.TRACK_UNSET
@@ -273,6 +279,8 @@ object PlayerEngine {
 
         startedOk = false
         seekGuardUntil = 0
+        loadStartedAt = SystemClock.elapsedRealtime()
+        firstOutputLogged = false
         val saved = ProgressStore.get(entry.key)
         pendingAudioTrack = saved?.audioTrack ?: Progress.TRACK_UNSET
         pendingSubTrack = saved?.subTrack ?: Progress.TRACK_UNSET
@@ -339,13 +347,18 @@ object PlayerEngine {
 
     private fun loadSubtitleFiles(entry: MediaEntry, loadId: Int) {
         scope.launch {
-            val files = withContext(Dispatchers.IO) { MediaRepository.findSubtitleFiles(app, entry) }
-            if (_state.value.loadId != loadId || files.isEmpty()) return@launch
+            val found = withContext(Dispatchers.IO) { MediaRepository.findSubtitleFiles(app, entry) }
+            if (_state.value.loadId != loadId) return@launch
+            val manual = if (manualSubtitlesFor == entry.key) manualSubtitles else emptyList()
+            val files = found + manual
+            if (files.isEmpty()) return@launch
             val p = player ?: return@launch
-            // Pick the first one automatically unless the viewer made a subtitle choice for this file before.
-            val select = pendingSubTrack == Progress.TRACK_UNSET
+            // Pick one automatically unless the viewer made a subtitle choice for this file before:
+            // the last hand-picked file if there is one, otherwise the first file found next to the video.
+            val auto = pendingSubTrack == Progress.TRACK_UNSET
+            val selectIndex = if (manual.isNotEmpty()) files.lastIndex else 0
             files.forEachIndexed { i, path ->
-                runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), select && i == 0) }
+                runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), auto && i == selectIndex) }
             }
         }
     }
@@ -384,6 +397,10 @@ object PlayerEngine {
             MediaPlayer.Event.TimeChanged -> {
                 val t = e.timeChanged
                 if (t > 0) startedOk = true
+                if (!firstOutputLogged && t > 0) {
+                    firstOutputLogged = true
+                    Log.d(TAG, "playing after ${SystemClock.elapsedRealtime() - loadStartedAt} ms: ${_state.value.entry?.name}")
+                }
                 val now = SystemClock.elapsedRealtime()
                 if (now >= seekGuardUntil) _position.value = t
                 if (now - lastSaveAt > 5_000) saveProgress()
@@ -397,7 +414,10 @@ object PlayerEngine {
                 }
             }
             MediaPlayer.Event.Vout -> {
-                if (e.voutCount > 0) startedOk = true
+                if (e.voutCount > 0) {
+                    startedOk = true
+                    Log.d(TAG, "picture after ${SystemClock.elapsedRealtime() - loadStartedAt} ms")
+                }
                 refreshVideo()
             }
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
@@ -582,6 +602,13 @@ object PlayerEngine {
         p.setSpuTrack(id)
         _state.update { it.copy(subTrack = id) }
         saveProgress()
+        // Jump to where we already are, so the line being spoken right now appears without waiting for the next one.
+        if (id != -1 && !_state.value.ended) {
+            main.postDelayed({
+                val pl = player
+                if (pl != null && _state.value.subTrack == id) pl.setTime(_position.value, false)
+            }, 150)
+        }
     }
 
     fun setSubDelay(ms: Long) {
@@ -601,6 +628,12 @@ object PlayerEngine {
 
     fun addSubtitleFile(path: String) {
         val p = player ?: return
+        val key = _state.value.entry?.key ?: return
+        if (manualSubtitlesFor != key) {
+            manualSubtitlesFor = key
+            manualSubtitles = emptyList()
+        }
+        manualSubtitles = manualSubtitles + path
         pendingSubTrack = Progress.TRACK_UNSET
         runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), true) }
     }
@@ -663,6 +696,11 @@ object PlayerEngine {
         if (videoOffForBackground) {
             videoOffForBackground = false
             p.setVideoTrackEnabled(true)
+            // Without this the picture only returns at the next key frame, which can take several seconds.
+            main.postDelayed({
+                val pl = player
+                if (pl != null && viewsAttached && _state.value.entry?.key == st.entry?.key) pl.setTime(_position.value, false)
+            }, 200)
         } else if (st.entry != null && !st.audioOnly && !st.ended && st.error == null && !p.isPlaying) {
             // Coming back to a paused video: nudge the engine so the frozen picture is drawn again.
             main.postDelayed({

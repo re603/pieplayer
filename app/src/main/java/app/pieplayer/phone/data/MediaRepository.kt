@@ -135,8 +135,9 @@ object MediaRepository {
             }
             path = runCatching { resolvePath(app, uri) }.getOrNull()
         }
-        val file = path?.let { File(it) }?.takeIf { it.canRead() }
+        val file = path?.let { runCatching { File(it).canonicalFile }.getOrDefault(File(it)) }?.takeIf { it.canRead() }
         if (file == null) path = null else {
+            path = file.absolutePath
             if (name == null) name = file.name
             if (size <= 0) size = file.length()
         }

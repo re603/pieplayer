@@ -434,7 +434,7 @@ private fun MediaRow(entry: MediaEntry, progress: Progress?, onClick: () -> Unit
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                entry.title,
+                entry.name,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,

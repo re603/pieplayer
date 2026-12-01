@@ -190,9 +190,15 @@ private fun VideoOverlay(
             controlsVisible = false
         }
     }
-    LaunchedEffect(st.loadId) {
-        controlsVisible = true
+    // A paused video always shows its controls, so it is obvious why nothing is moving.
+    LaunchedEffect(st.playing, panel) {
+        if (!st.playing && panel == Panel.NONE) controlsVisible = true
+    }
+    LaunchedEffect(st.entry?.key) {
         panel = Panel.NONE
+    }
+    LaunchedEffect(st.loadId) {
+        if (panel == Panel.NONE) controlsVisible = true
         resumeNotice = st.resumedFromMs
         if (st.resumedFromMs > 0) {
             delay(5000)
@@ -207,7 +213,7 @@ private fun VideoOverlay(
     }
     LaunchedEffect(unlockHint) {
         if (unlockHint > 0) {
-            delay(2500)
+            delay(4000)
             unlockHint = 0
         }
     }
@@ -391,8 +397,14 @@ private fun VideoOverlay(
                 onClose = onClose,
                 onRotate = onRotate,
                 onPip = onPip,
-                onTracks = { panel = Panel.TRACKS },
-                onSpeed = { panel = Panel.SPEED },
+                onTracks = {
+                    panel = Panel.TRACKS
+                    controlsVisible = false
+                },
+                onSpeed = {
+                    panel = Panel.SPEED
+                    controlsVisible = false
+                },
                 onLock = {
                     locked = true
                     unlockHint++
@@ -405,8 +417,8 @@ private fun VideoOverlay(
         if (resumeNotice > 0 && !locked) {
             Row(
                 Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (controlsVisible) 132.dp else 40.dp)
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp)
                     .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
                     .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

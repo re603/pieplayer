@@ -220,7 +220,8 @@ class PlayerActivity : ComponentActivity() {
                     val ext = name.substringAfterLast('.', "").lowercase()
                     if (ext !in MediaRepository.SUBTITLE_EXTENSIONS) return@runCatching null
                     val dir = File(cacheDir, "subs").apply { mkdirs() }
-                    dir.listFiles()?.forEach { it.delete() }
+                    val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                    dir.listFiles()?.forEach { if (it.lastModified() < dayAgo) it.delete() }
                     val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
                     val out = File(dir, safe)
                     contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
