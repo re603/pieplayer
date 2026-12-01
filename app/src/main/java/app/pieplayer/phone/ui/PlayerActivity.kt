@@ -168,6 +168,11 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        PlayerEngine.redrawPausedFrame()
+    }
+
     private fun toggleOrientation() {
         val landscapeNow = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         userOrientation = if (landscapeNow) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -201,6 +206,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
+        PlayerEngine.redrawPausedFrame(400)
         if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) {
             // The small window was closed with its X button.
             closePlayer()

@@ -778,6 +778,21 @@ object PlayerEngine {
         }
     }
 
+    /**
+     * A paused video is not redrawn by the engine when its window changes size (rotation, picture-in-picture),
+     * which would leave it black. Jumping to the spot it is already at makes the engine draw the frame again.
+     */
+    fun redrawPausedFrame(delayMs: Long = 300) {
+        val key = _state.value.entry?.key ?: return
+        main.postDelayed({
+            val p = player ?: return@postDelayed
+            val st = _state.value
+            if (viewsAttached && st.entry?.key == key && !st.audioOnly && !st.playing && !st.ended && st.error == null) {
+                p.setTime(_position.value, false)
+            }
+        }, delayMs)
+    }
+
     fun detach() {
         val p = player
         if (p != null && viewsAttached) {
