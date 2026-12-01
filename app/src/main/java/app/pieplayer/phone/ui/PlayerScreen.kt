@@ -152,6 +152,14 @@ fun PlayerScreen(
         if (st.buffering && !st.audioOnly && st.error == null && st.entry != null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), color = Color.White)
         }
+        if (st.preparing && st.error == null) {
+            Text(
+                "Getting ready for first use…",
+                color = if (st.audioOnly) MaterialTheme.colorScheme.onBackground else Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.Center).padding(top = 120.dp),
+            )
+        }
 
         val error = st.error
         if (error != null && !inPip) {

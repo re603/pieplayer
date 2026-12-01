@@ -34,6 +34,13 @@ object Prefs {
         sp.edit().putBoolean("backgroundPlay", on).apply()
     }
 
+    /** Version of the playback engine's font index that has been prepared on this phone (0 = not yet). */
+    fun fontCacheVersion(): Int = sp.getInt("fontCacheVersion", 0)
+
+    fun setFontCacheVersion(version: Int) {
+        sp.edit().putInt("fontCacheVersion", version).apply()
+    }
+
     fun setSubtitleSize(step: Int) {
         subtitleSize.value = step.coerceIn(0, 3)
         sp.edit().putInt("subtitleSize", subtitleSize.value).apply()

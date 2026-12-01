@@ -72,6 +72,8 @@ data class PlayerState(
     val resumedFromMs: Long = 0,
     val art: Bitmap? = null,
     val loadId: Int = 0,
+    /** True only while the engine does its one-time setup right after the app was installed. */
+    val preparing: Boolean = false,
 )
 
 /**
@@ -89,6 +91,12 @@ object PlayerEngine {
 
     private var libVlc: LibVLC? = null
     private var player: MediaPlayer? = null
+
+    /** Engine prepared in the background at app start, with the subtitle size it was created for. */
+    @Volatile private var warmVlc: LibVLC? = null
+    @Volatile private var warmFontSize = 0
+    @Volatile private var warmingUp = true
+    private var pendingLoad: (() -> Unit)? = null
     private var mediaFd: ParcelFileDescriptor? = null
     private var layout: VLCVideoLayout? = null
     private var viewsAttached = false
@@ -197,9 +205,42 @@ object PlayerEngine {
         ContextCompat.registerReceiver(
             app, noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        // Load the playback engine's code ahead of time so the first video starts quickly.
-        Thread { runCatching { LibVLC.loadLibraries() } }.apply { priority = Thread.MIN_PRIORITY }.start()
+        Thread { warmUp() }.start()
     }
+
+    /**
+     * Gets the playback engine ready ahead of time. On the very first start after installing, the engine
+     * has to index the phone's fonts (for subtitles), which takes several seconds; doing it here means the
+     * first video does not have to wait for it.
+     */
+    private fun warmUp() {
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val fontSize = fontSizeOption()
+            val vlc = LibVLC(app, engineOptions(fontSize))
+            if (Prefs.fontCacheVersion() != LibVLC.FONT_CONFIG_VERSION) {
+                val ok = vlc.buildFontCache()
+                if (ok) Prefs.setFontCacheVersion(LibVLC.FONT_CONFIG_VERSION)
+                Log.d(TAG, "font index prepared ($ok) in ${SystemClock.elapsedRealtime() - t0} ms")
+            }
+            warmFontSize = fontSize
+            warmVlc = vlc
+        } catch (t: Throwable) {
+            Log.w(TAG, "warm-up failed", t)
+        }
+        Log.d(TAG, "engine ready after ${SystemClock.elapsedRealtime() - t0} ms")
+        main.post {
+            warmingUp = false
+            pendingLoad?.invoke()
+            pendingLoad = null
+        }
+    }
+
+    private fun engineOptions(fontSize: Int) = arrayListOf(
+        "--audio-time-stretch",              // speed changes keep the pitch
+        "--no-sub-autodetect-file",          // we look for subtitle files ourselves
+        "--freetype-rel-fontsize=$fontSize",
+    )
 
     // ---------------------------------------------------------------- engine lifetime
 
@@ -212,12 +253,14 @@ object PlayerEngine {
 
     private fun ensurePlayer(): MediaPlayer {
         player?.let { return it }
-        val options = arrayListOf(
-            "--audio-time-stretch",              // speed changes keep the pitch
-            "--no-sub-autodetect-file",          // we look for subtitle files ourselves
-            "--freetype-rel-fontsize=${fontSizeOption()}",
-        )
-        val vlc = LibVLC(app, options)
+        val fontSize = fontSizeOption()
+        var vlc = warmVlc
+        warmVlc = null
+        if (vlc != null && warmFontSize != fontSize) {
+            runCatching { vlc!!.release() }
+            vlc = null
+        }
+        if (vlc == null) vlc = LibVLC(app, engineOptions(fontSize))
         val p = MediaPlayer(vlc)
         p.setEventListener { event -> onEvent(event) }
         libVlc = vlc
@@ -281,6 +324,18 @@ object PlayerEngine {
     private fun load(startOver: Boolean = false, startAtMs: Long? = null, startPaused: Boolean = false) {
         val entry = playlist.getOrNull(index) ?: return
         val old = _state.value
+        if (warmingUp) {
+            // First seconds after the very first start: the engine is still getting ready. Show the file
+            // as loading and start it the moment the engine is available.
+            _state.value = PlayerState(
+                entry = entry, playing = !startPaused, buffering = true, audioOnly = entry.isAudio,
+                durationMs = entry.durationMs, speed = old.speed, scale = old.scale,
+                hasNext = index < playlist.lastIndex, hasPrevious = index > 0, loadId = old.loadId + 1,
+                preparing = true,
+            )
+            pendingLoad = { load(startOver, startAtMs, startPaused) }
+            return
+        }
         val p = ensurePlayer()
         runCatching { p.stop() }
         closeFd()
@@ -306,7 +361,7 @@ object PlayerEngine {
         } catch (e: Exception) {
             Log.w(TAG, "cannot open ${entry.name}", e)
             _state.value = PlayerState(
-                entry = entry, audioOnly = entry.isAudio, error = ERROR_TEXT, loadId = old.loadId + 1,
+                entry = entry, audioOnly = entry.isAudio, error = OPEN_ERROR_TEXT, loadId = old.loadId + 1,
                 hasNext = index < playlist.lastIndex, hasPrevious = index > 0,
             )
             updateSession()
@@ -396,7 +451,8 @@ object PlayerEngine {
                 onPlayingChanged()
             }
             MediaPlayer.Event.Stopped -> {
-                if (_state.value.playing) {
+                // A "stopped" that arrives right after a new file was started belongs to the previous one.
+                if (_state.value.playing && SystemClock.elapsedRealtime() - loadStartedAt > 1500 && startedOk) {
                     _state.update { it.copy(playing = false, buffering = false) }
                     onPlayingChanged()
                 }
@@ -671,6 +727,7 @@ object PlayerEngine {
     /** Closes the current file completely. */
     fun stop() {
         saveProgress()
+        pendingLoad = null
         resumeOnFocusGain = false
         player?.let { p -> runCatching { p.stop() } }
         closeFd()
@@ -858,4 +915,6 @@ object PlayerEngine {
     }
 
     private const val ERROR_TEXT = "This file can't be played. It may be damaged or in a format that isn't supported."
+    private const val OPEN_ERROR_TEXT =
+        "PiePlayer couldn't open this file. It may have been moved or deleted, or PiePlayer isn't allowed to read it."
 }
