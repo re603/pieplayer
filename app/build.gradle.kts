@@ -83,6 +83,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.media:media:1.7.0")
+    // androidx.media pulls in a very old Fragment library; activity result APIs need a current one.
+    implementation("androidx.fragment:fragment:1.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.videolan.android:libvlc-all:3.7.8")
 }

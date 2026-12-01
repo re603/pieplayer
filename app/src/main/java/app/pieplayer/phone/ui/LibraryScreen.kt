@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -227,7 +228,7 @@ fun LibraryScreen(
                         MediaList(searchResults, progress, onPlay)
                     }
                 }
-                folder != null -> MediaList(folderItems, progress, onPlay)
+                folder != null -> key(folder.path, sortKey, sortAsc) { MediaList(folderItems, progress, onPlay) }
                 items.isEmpty() -> EmptyMessage(
                     if (isAudioTab) "No audio files found on this phone" else "No videos found on this phone"
                 )
