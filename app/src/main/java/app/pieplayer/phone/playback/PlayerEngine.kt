@@ -125,12 +125,14 @@ object PlayerEngine {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
+                Log.d(TAG, "audio focus lost")
                 hasFocus = false
                 resumeOnFocusGain = false
                 pauseInternal()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 // A call or another short interruption.
+                Log.d(TAG, "audio focus lost for a moment")
                 val st = _state.value
                 val wasPlaying = st.playing
                 pauseInternal()
@@ -162,7 +164,10 @@ object PlayerEngine {
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             // Headphones unplugged or Bluetooth dropped: never blast sound from the speaker.
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                Log.d(TAG, "headphones disconnected")
+                pause()
+            }
         }
     }
 
@@ -174,7 +179,10 @@ object PlayerEngine {
         session = MediaSessionCompat(app, "PiePlayer").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() = resume()
-                override fun onPause() = pause()
+                override fun onPause() {
+                    Log.d(TAG, "pause requested by a button or notification")
+                    pause()
+                }
                 override fun onSkipToNext() = next()
                 override fun onSkipToPrevious() = previous()
                 override fun onSeekTo(pos: Long) = seekTo(pos)
@@ -328,6 +336,7 @@ object PlayerEngine {
         )
         requestFocus()
         p.play()
+        Log.d(TAG, "load ${entry.name} at $resumeAt ms, focus=$hasFocus, screen visible=$uiVisible")
         session.isActive = true
         updateSession()
         updateService()
@@ -735,7 +744,10 @@ object PlayerEngine {
     fun onPlayerUiStop() {
         uiVisible = false
         val st = _state.value
-        if (st.entry != null && !st.audioOnly && !Prefs.backgroundPlay.value) pause()
+        if (st.entry != null && !st.audioOnly && !Prefs.backgroundPlay.value) {
+            Log.d(TAG, "player screen left: pausing video")
+            pause()
+        }
         saveProgress()
     }
 

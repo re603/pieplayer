@@ -29,6 +29,10 @@ object MediaRepository {
         "mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "wma", "mka", "amr", "mid", "midi",
         "ape", "aif", "aiff", "ac3", "dts", "mp2", "m4b", "wv", "awb", "3ga",
     )
+    private val VIDEO_EXTENSIONS = setOf(
+        "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv", "f4v", "mpg", "mpeg", "m2v", "ts", "m2ts", "mts",
+        "3gp", "3g2", "vob", "ogv", "rm", "rmvb", "asf", "divx", "mxf",
+    )
     val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "smi", "ttml")
 
     fun videoPermission(): String =
@@ -46,8 +50,20 @@ object MediaRepository {
     suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val app = context.applicationContext
-            videos.value = if (canReadVideo(app)) query(app, audio = false) else emptyList()
-            audio.value = if (canReadAudio(app)) query(app, audio = true) else emptyList()
+            var v = if (canReadVideo(app)) query(app, audio = false) else emptyList()
+            var a = if (canReadAudio(app)) query(app, audio = true) else emptyList()
+            if (Build.VERSION.SDK_INT <= 29 && canReadVideo(app)) {
+                // Up to Android 10 the phone's media index skips formats it does not know (AVI, FLV, WMV, WMA...),
+                // so look through the folders ourselves and add what it missed.
+                val known = HashSet<String>()
+                v.forEach { e -> e.path?.let { known += it } }
+                a.forEach { e -> e.path?.let { known += it } }
+                val extra = runCatching { scanFolders(app, known) }.getOrDefault(emptyList())
+                v = v + extra.filter { !it.isAudio }
+                a = a + extra.filter { it.isAudio }
+            }
+            videos.value = v
+            audio.value = a
             loadedOnce.value = true
         }
     }
@@ -98,6 +114,57 @@ object MediaRepository {
                 }
             }
         }
+        return out
+    }
+
+    private fun storageRoots(context: Context): List<File> {
+        val roots = LinkedHashSet<File>()
+        @Suppress("DEPRECATION")
+        roots += Environment.getExternalStorageDirectory()
+        // Memory cards: their app folder is <card>/Android/data/<app>/files
+        context.getExternalFilesDirs(null).forEach { dir ->
+            val p = dir?.absolutePath ?: return@forEach
+            val i = p.indexOf("/Android/data/")
+            if (i > 0) roots += File(p.substring(0, i))
+        }
+        return roots.toList()
+    }
+
+    private fun scanFolders(context: Context, known: Set<String>): List<MediaEntry> {
+        val out = ArrayList<MediaEntry>()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 8 || out.size > 5000) return
+            val children = dir.listFiles() ?: return
+            if (children.any { it.name == ".nomedia" }) return
+            for (f in children) {
+                val name = f.name
+                if (name.startsWith(".")) continue
+                if (f.isDirectory) {
+                    if (depth == 0 && name == "Android") continue
+                    walk(f, depth + 1)
+                } else {
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val isVideo = ext in VIDEO_EXTENSIONS
+                    val isAudio = !isVideo && ext in AUDIO_EXTENSIONS
+                    if (!isVideo && !isAudio) continue
+                    val path = f.absolutePath
+                    if (path in known) continue
+                    val size = f.length()
+                    if (size <= 0) continue
+                    out += MediaEntry(
+                        id = -1,
+                        uri = Uri.fromFile(f),
+                        path = path,
+                        name = name,
+                        durationMs = 0,
+                        sizeBytes = size,
+                        dateModified = f.lastModified() / 1000,
+                        isAudio = isAudio,
+                    )
+                }
+            }
+        }
+        storageRoots(context).forEach { walk(it, 0) }
         return out
     }
 
