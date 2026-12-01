@@ -69,6 +69,15 @@ object MediaRepository {
     }
 
     private fun query(context: Context, audio: Boolean): List<MediaEntry> {
+        // The rotation column is only used to open videos in the right direction straight away.
+        // If a phone's media index does not have it, ask again without it rather than show nothing.
+        if (!audio && Build.VERSION.SDK_INT >= 29) {
+            queryInternal(context, audio = false, withRotation = true)?.let { return it }
+        }
+        return queryInternal(context, audio, withRotation = false) ?: emptyList()
+    }
+
+    private fun queryInternal(context: Context, audio: Boolean, withRotation: Boolean): List<MediaEntry>? {
         val collection: Uri = when {
             audio && Build.VERSION.SDK_INT >= 29 -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
             audio -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -85,11 +94,12 @@ object MediaRepository {
             if (audio) add(MediaStore.Audio.Media.ARTIST) else {
                 add(MediaStore.MediaColumns.WIDTH)
                 add(MediaStore.MediaColumns.HEIGHT)
+                if (withRotation) add("orientation")
             }
         }.toTypedArray()
 
         val out = ArrayList<MediaEntry>()
-        runCatching {
+        val ok = runCatching {
             context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getLong(0)
@@ -98,6 +108,14 @@ object MediaRepository {
                     val size = c.getLong(4)
                     if (size <= 0L) continue
                     val artist = if (audio) c.getString(6)?.takeIf { it.isNotBlank() && it != "<unknown>" } else null
+                    var w = if (audio) 0 else c.getInt(6)
+                    var h = if (audio) 0 else c.getInt(7)
+                    if (withRotation) {
+                        val rotation = c.getInt(8)
+                        if (rotation == 90 || rotation == 270) {
+                            val t = w; w = h; h = t
+                        }
+                    }
                     out += MediaEntry(
                         id = id,
                         uri = ContentUris.withAppendedId(collection, id),
@@ -106,15 +124,15 @@ object MediaRepository {
                         durationMs = c.getLong(3),
                         sizeBytes = size,
                         dateModified = c.getLong(5),
-                        width = if (audio) 0 else c.getInt(6),
-                        height = if (audio) 0 else c.getInt(7),
+                        width = w,
+                        height = h,
                         isAudio = audio,
                         artist = artist,
                     )
                 }
             }
-        }
-        return out
+        }.isSuccess
+        return if (ok) out else null
     }
 
     private fun storageRoots(context: Context): List<File> {

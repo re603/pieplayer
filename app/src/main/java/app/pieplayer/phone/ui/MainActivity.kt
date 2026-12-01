@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         if (st.entry?.key == entry.key && !st.ended && st.error == null) {
             PlayerEngine.setPlaylistAround(list)   // already playing: just show it
         } else {
-            PlayerEngine.play(list, index)
+            PlayerEngine.play(list, index, expectScreen = true)
         }
         startActivity(Intent(this, PlayerActivity::class.java))
     }

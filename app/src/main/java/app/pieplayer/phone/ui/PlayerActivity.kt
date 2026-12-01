@@ -55,6 +55,7 @@ class PlayerActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
 
         if (savedInstanceState == null || PlayerEngine.state.value.entry == null) handleIntent(intent)
+        applyKnownOrientation()
 
         lifecycleScope.launch {
             PlayerEngine.state.collect { st -> applyWindow(st) }
@@ -86,6 +87,19 @@ class PlayerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        applyKnownOrientation()
+    }
+
+    /**
+     * Videos from the library already know their shape, so turn the screen before playback starts
+     * instead of a moment after. Files from other apps are measured once they start playing.
+     */
+    private fun applyKnownOrientation() {
+        val entry = PlayerEngine.state.value.entry ?: return
+        if (entry.isAudio || entry.width <= 0 || entry.height <= 0 || holdOrientation) return
+        val wanted = if (entry.width > entry.height * 1.05f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        if (requestedOrientation != wanted) requestedOrientation = wanted
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -101,7 +115,7 @@ class PlayerActivity : ComponentActivity() {
                 if (st.entry?.key == entry.key && !st.ended && st.error == null) {
                     PlayerEngine.setPlaylistAround(list)
                 } else {
-                    PlayerEngine.play(list, index.coerceAtLeast(0))
+                    PlayerEngine.play(list, index.coerceAtLeast(0), expectScreen = true)
                 }
                 resolving = false
             }
@@ -152,11 +166,14 @@ class PlayerActivity : ComponentActivity() {
             orientationLoadId = st.loadId
             userOrientation = null
         }
+        // The playing picture's real shape when known, otherwise what the phone's media index says.
+        val shapeW = if (st.videoWidth > 0) st.videoWidth else st.entry.width
+        val shapeH = if (st.videoHeight > 0) st.videoHeight else st.entry.height
         val wanted = when {
             st.audioOnly || holdOrientation -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             userOrientation != null -> userOrientation!!
-            st.videoWidth > 0 && st.videoHeight > 0 ->
-                if (st.videoWidth > st.videoHeight * 1.05f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            shapeW > 0 && shapeH > 0 ->
+                if (shapeW > shapeH * 1.05f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else -> requestedOrientation
         }

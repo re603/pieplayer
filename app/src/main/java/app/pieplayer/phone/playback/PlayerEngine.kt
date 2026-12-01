@@ -302,13 +302,18 @@ object PlayerEngine {
     // ---------------------------------------------------------------- starting playback
 
     /** Starts playing [list] at [startIndex]. The rest of the list is used for next/previous. */
-    fun play(list: List<MediaEntry>, startIndex: Int, startOver: Boolean = false) {
+    /**
+     * [expectScreen]: the player screen is about to open. A video then waits for its picture surface before
+     * it starts, so the picture decoder does not have to restart a moment into the file (which shows as a
+     * garbled picture until the next full frame).
+     */
+    fun play(list: List<MediaEntry>, startIndex: Int, startOver: Boolean = false, expectScreen: Boolean = false) {
         if (list.isEmpty()) return
         saveProgress()
         playlist = list
         index = startIndex.coerceIn(list.indices)
         _state.update { it.copy(speed = 1f) }
-        load(startOver = startOver)
+        load(startOver = startOver, expectScreen = expectScreen)
     }
 
     /** Replaces the list used for next/previous without interrupting what is playing. */
@@ -322,7 +327,9 @@ object PlayerEngine {
         updateSession()
     }
 
-    private fun load(startOver: Boolean = false, startAtMs: Long? = null, startPaused: Boolean = false) {
+    private fun load(
+        startOver: Boolean = false, startAtMs: Long? = null, startPaused: Boolean = false, expectScreen: Boolean = false,
+    ) {
         val entry = playlist.getOrNull(index) ?: return
         val old = _state.value
         if (warmingUp) {
@@ -334,7 +341,7 @@ object PlayerEngine {
                 hasNext = index < playlist.lastIndex, hasPrevious = index > 0, loadId = old.loadId + 1,
                 preparing = true,
             )
-            pendingLoad = { load(startOver, startAtMs, startPaused) }
+            pendingLoad = { load(startOver, startAtMs, startPaused, expectScreen) }
             return
         }
         val p = ensurePlayer()
@@ -391,13 +398,29 @@ object PlayerEngine {
             loadId = loadId,
         )
         requestFocus()
-        p.play()
-        Log.d(TAG, "load ${entry.name} at $resumeAt ms, focus=$hasFocus, screen visible=$uiVisible")
+        if (expectScreen && !entry.isAudio && !viewsAttached) {
+            deferredPlayLoadId = loadId
+            main.postDelayed({ startDeferred(loadId) }, 1500)   // never wait long for a screen that does not come
+        } else {
+            deferredPlayLoadId = -1
+            p.play()
+        }
+        Log.d(TAG, "load ${entry.name} at $resumeAt ms, focus=$hasFocus, waiting for screen=${deferredPlayLoadId == loadId}")
         session.isActive = true
         updateSession()
         updateService()
 
         if (entry.isAudio) loadArt(entry, loadId) else loadSubtitleFiles(entry, loadId)
+    }
+
+    private var deferredPlayLoadId = -1
+
+    private fun startDeferred(loadId: Int) {
+        if (deferredPlayLoadId != loadId) return
+        deferredPlayLoadId = -1
+        val st = _state.value
+        if (st.loadId != loadId || st.entry == null || !st.playing) return   // closed or paused meanwhile
+        player?.play()
     }
 
     private fun loadArt(entry: MediaEntry, loadId: Int) {
@@ -729,6 +752,7 @@ object PlayerEngine {
     fun stop() {
         saveProgress()
         pendingLoad = null
+        deferredPlayLoadId = -1
         resumeOnFocusGain = false
         player?.let { p -> runCatching { p.stop() } }
         closeFd()
@@ -751,6 +775,7 @@ object PlayerEngine {
             p.attachViews(l, null, true, USE_TEXTURE_VIEW)
             p.videoScale = _state.value.scale.toVlc()
             viewsAttached = true
+            startDeferred(_state.value.loadId)
         }.onFailure { Log.w(TAG, "attach failed", it) }
     }
 
@@ -768,14 +793,9 @@ object PlayerEngine {
                 val pl = player
                 if (pl != null && viewsAttached && _state.value.entry?.key == st.entry?.key) pl.setTime(_position.value, false)
             }, 200)
-        } else if (st.entry != null && !st.audioOnly && !st.ended && st.error == null && !p.isPlaying) {
+        } else if (st.entry != null && !st.audioOnly && !st.ended && st.error == null && !st.playing) {
             // Coming back to a paused video: nudge the engine so the frozen picture is drawn again.
-            main.postDelayed({
-                val pl = player
-                if (pl != null && viewsAttached && !pl.isPlaying && _state.value.entry?.key == st.entry.key) {
-                    pl.setTime(_position.value, false)
-                }
-            }, 200)
+            redrawPausedFrame(200)
         }
     }
 
