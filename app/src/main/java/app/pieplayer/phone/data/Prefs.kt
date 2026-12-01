@@ -1,0 +1,41 @@
+package app.pieplayer.phone.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Small settings that survive restarts. */
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    val sortKey = MutableStateFlow(SortKey.NAME)
+    val sortAscending = MutableStateFlow(true)
+    val backgroundPlay = MutableStateFlow(false)
+
+    /** Subtitle text size step: 0 small, 1 normal, 2 large, 3 extra large. */
+    val subtitleSize = MutableStateFlow(1)
+
+    fun init(context: Context) {
+        sp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+        sortKey.value = runCatching { SortKey.valueOf(sp.getString("sortKey", "NAME")!!) }.getOrDefault(SortKey.NAME)
+        sortAscending.value = sp.getBoolean("sortAsc", true)
+        backgroundPlay.value = sp.getBoolean("backgroundPlay", false)
+        subtitleSize.value = sp.getInt("subtitleSize", 1).coerceIn(0, 3)
+    }
+
+    fun setSort(key: SortKey, ascending: Boolean) {
+        sortKey.value = key
+        sortAscending.value = ascending
+        sp.edit().putString("sortKey", key.name).putBoolean("sortAsc", ascending).apply()
+    }
+
+    fun setBackgroundPlay(on: Boolean) {
+        backgroundPlay.value = on
+        sp.edit().putBoolean("backgroundPlay", on).apply()
+    }
+
+    fun setSubtitleSize(step: Int) {
+        subtitleSize.value = step.coerceIn(0, 3)
+        sp.edit().putInt("subtitleSize", subtitleSize.value).apply()
+    }
+}
