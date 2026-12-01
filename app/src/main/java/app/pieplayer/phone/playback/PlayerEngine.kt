@@ -82,6 +82,7 @@ data class PlayerState(
  */
 object PlayerEngine {
     private const val TAG = "PieEngine"
+    private const val USE_TEXTURE_VIEW = false
     const val ACTION_CLOSE = "app.pieplayer.phone.CLOSE"
     private const val LONG_AUDIO_MS = 10 * 60 * 1000L
 
@@ -747,7 +748,7 @@ object PlayerEngine {
     private fun attachViewsTo(p: MediaPlayer, l: VLCVideoLayout) {
         runCatching {
             if (p.vlcVout.areViewsAttached()) p.detachViews()
-            p.attachViews(l, null, true, false)
+            p.attachViews(l, null, true, USE_TEXTURE_VIEW)
             p.videoScale = _state.value.scale.toVlc()
             viewsAttached = true
         }.onFailure { Log.w(TAG, "attach failed", it) }

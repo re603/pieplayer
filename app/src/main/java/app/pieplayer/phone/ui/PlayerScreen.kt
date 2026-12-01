@@ -119,6 +119,9 @@ private enum class Panel { NONE, TRACKS, SPEED }
 
 private data class GestureInfo(val icon: ImageVector, val text: String)
 
+/** The file load for which the "Resumed from" notice was already shown. */
+private var resumeNoticeShownFor = -1
+
 private val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f)
 
 private fun speedLabel(speed: Float): String =
@@ -207,8 +210,9 @@ private fun VideoOverlay(
     }
     LaunchedEffect(st.loadId) {
         if (panel == Panel.NONE) controlsVisible = true
-        resumeNotice = st.resumedFromMs
-        if (st.resumedFromMs > 0) {
+        if (st.resumedFromMs > 0 && resumeNoticeShownFor != st.loadId) {
+            resumeNoticeShownFor = st.loadId
+            resumeNotice = st.resumedFromMs
             delay(5000)
             resumeNotice = 0
         }

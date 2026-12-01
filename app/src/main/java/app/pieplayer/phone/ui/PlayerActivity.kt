@@ -40,6 +40,9 @@ class PlayerActivity : ComponentActivity() {
     /** Set by the rotate button; cleared when another file starts. */
     private var userOrientation: Int? = null
     private var orientationLoadId = -1
+
+    /** While true the player does not ask for a particular screen direction (see picture-in-picture below). */
+    private var holdOrientation = false
     private var barsHidden: Boolean? = null
 
     private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -150,7 +153,7 @@ class PlayerActivity : ComponentActivity() {
             userOrientation = null
         }
         val wanted = when {
-            st.audioOnly -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            st.audioOnly || holdOrientation -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             userOrientation != null -> userOrientation!!
             st.videoWidth > 0 && st.videoHeight > 0 ->
                 if (st.videoWidth > st.videoHeight * 1.05f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -207,9 +210,21 @@ class PlayerActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
         PlayerEngine.redrawPausedFrame(400)
-        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) {
+        if (isInPictureInPictureMode) {
+            // The small window does not need a screen direction. Dropping the request here means that
+            // growing back to full screen is not combined with a screen rotation in one step, which
+            // Android handles unreliably; the rotation is asked for again a moment after the expand.
+            holdOrientation = true
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else if (lifecycle.currentState == Lifecycle.State.CREATED) {
             // The small window was closed with its X button.
+            holdOrientation = false
             closePlayer()
+        } else {
+            window.decorView.postDelayed({
+                holdOrientation = false
+                if (!isFinishing && !isDestroyed) applyWindow(PlayerEngine.state.value)
+            }, 700)
         }
     }
 
