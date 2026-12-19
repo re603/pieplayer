@@ -29,7 +29,7 @@ hold()  { sh_ input swipe "$1" "$2" "$1" "$2" "${3:-900}"; }
 dtap()  { sh_ "input tap $1 $2 & sleep 0.08; input tap $1 $2; wait"; }
 key()   { sh_ input keyevent "$1"; }
 back()  { key 4; }
-ui()    { sh_ "rm -f /sdcard/pp-ui.xml; uiautomator dump /sdcard/pp-ui.xml" >/dev/null 2>&1; a exec-out cat /sdcard/pp-ui.xml | python -I "$TOOLS/ui.py" "$@"; }
+ui()    { sh_ "rm -f /data/local/tmp/pp-ui.xml; uiautomator dump /data/local/tmp/pp-ui.xml" >/dev/null 2>&1; a exec-out cat /data/local/tmp/pp-ui.xml | python -I "$TOOLS/ui.py" "$@"; }
 tapl()  { local p; p=$(ui "$1" | head -1 | cut -d' ' -f1); if [ -n "$p" ]; then tap "${p%,*}" "${p#*,}"; echo "tapped $1 at $p"; else echo "NOT FOUND: $1"; return 1; fi; }
 logs()  { a logcat -d -t 4000 | grep -E "PieEngine|PieService|AndroidRuntime|FATAL EXCEPTION" | tail -"${1:-30}" | cut -c1-240; }
 sheet() { # sheet <out-name> <shot>... : tile kept shots into one small image to look at

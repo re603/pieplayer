@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -50,6 +52,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,7 +109,10 @@ fun PlayerOverlay(
     val miniW = with(density) { (if (upright) 122.dp else 192.dp).toPx() }
     val miniH = with(density) { (if (upright) 216.dp else 108.dp).toPx() }
     val margin = with(density) { 12.dp.toPx() }
-    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    // Keep the small player clear of the phone's own buttons and camera cut-out, on whichever edge they are.
+    val edges = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val edgeBottom = edges.getBottom(density)
+    val edgeRight = edges.getRight(density, LocalLayoutDirection.current)
 
     BackHandler(enabled = full && !inPip) { onBack() }
 
@@ -136,8 +142,8 @@ fun PlayerOverlay(
                 val screenH = constraints.maxHeight.toFloat()
                 val w = screenW + (miniW - screenW) * p
                 val h = screenH + (miniH - screenH) * p
-                val left = (screenW - miniW - margin) * p + miniDragX * p
-                val top = (screenH - miniH - margin - navBottom) * p
+                val left = (screenW - miniW - margin - edgeRight) * p + miniDragX * p
+                val top = (screenH - miniH - margin - edgeBottom) * p
                 val placeable = measurable.measure(Constraints.fixed(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place(left.roundToInt(), top.roundToInt())

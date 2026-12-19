@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -111,6 +112,14 @@ fun LibraryScreen(
     onPlay: (List<MediaEntry>, Int) -> Unit,
 ) {
     val context = LocalContext.current
+    // Opening a file from the search results puts the keyboard away, so it is not left over the video.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val play: (List<MediaEntry>, Int) -> Unit = { list, index ->
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onPlay(list, index)
+    }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var videoFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var audioFolder by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,11 +209,11 @@ fun LibraryScreen(
                     } else if (searchResults.isEmpty()) {
                         EmptyMessage("Nothing found for \"${query.trim()}\"")
                     } else {
-                        MediaList(searchResults, progress, listEnd, header = null, onPlay = onPlay)
+                        MediaList(searchResults, progress, listEnd, header = null, onPlay = play)
                     }
                 }
                 folder != null -> key(folder.path, sortKey, sortAsc) {
-                    MediaList(folderItems, progress, listEnd, header = folder, onPlay = onPlay)
+                    MediaList(folderItems, progress, listEnd, header = folder, onPlay = play)
                 }
                 items.isEmpty() -> EmptyMessage(
                     if (isAudioTab) "No audio files found on this phone" else "No videos found on this phone"
@@ -218,7 +227,7 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 items(continueWatching, key = { it.key }) { entry ->
-                                    ContinueCard(entry, progress[entry.key]) { onPlay(listOf(entry), 0) }
+                                    ContinueCard(entry, progress[entry.key]) { play(listOf(entry), 0) }
                                 }
                             }
                             SectionTitle("Folders")

@@ -70,6 +70,19 @@ class MainActivity : ComponentActivity() {
     private var holdOrientation = false
     private var barsHidden: Boolean? = null
 
+    /**
+     * Some phones (Samsung, with auto-rotate off) keep the whole phone sideways after an app has turned
+     * the screen for a video. So when a full-screen video is left, the app briefly asks for the direction
+     * the screen had before the video, then lets the phone decide again.
+     */
+    private var wasFullVideo = false
+    private var orientationBeforeVideo = Configuration.ORIENTATION_UNDEFINED
+    private var restoreOrientation: Int? = null
+    private val releaseRestore = Runnable {
+        restoreOrientation = null
+        applyWindow()
+    }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             permissionTick.intValue++
@@ -252,8 +265,10 @@ class MainActivity : ComponentActivity() {
     private fun setFull(full: Boolean) {
         if (playerFull.value != full) {
             playerFull.value = full
-            // A paused picture is not redrawn by itself when its size changes.
+            // A paused picture is not redrawn by itself when its size changes. Twice, because on some
+            // phones the screen is still turning at the first try.
             PlayerEngine.redrawPausedFrame(350)
+            PlayerEngine.redrawPausedFrame(1000)
         }
         applyWindow()
     }
@@ -318,11 +333,29 @@ class MainActivity : ComponentActivity() {
             orientationLoadId = st.loadId
             userOrientation = null
         }
+        if (fullVideo != wasFullVideo) {
+            wasFullVideo = fullVideo
+            window.decorView.removeCallbacks(releaseRestore)
+            val now = resources.configuration.orientation
+            if (fullVideo) {
+                if (restoreOrientation == null) orientationBeforeVideo = now
+                restoreOrientation = null
+            } else {
+                val autoRotateOff = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 0
+                if (autoRotateOff && !inPip.value && orientationBeforeVideo != Configuration.ORIENTATION_UNDEFINED && now != orientationBeforeVideo) {
+                    restoreOrientation =
+                        if (orientationBeforeVideo == Configuration.ORIENTATION_PORTRAIT) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    window.decorView.postDelayed(releaseRestore, 1500)
+                }
+            }
+        }
         // The playing picture's real shape when known, otherwise what the phone's media index says.
         val shapeW = if (st.videoWidth > 0) st.videoWidth else entry?.width ?: 0
         val shapeH = if (st.videoHeight > 0) st.videoHeight else entry?.height ?: 0
         val wanted = when {
-            !fullVideo || holdOrientation -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            holdOrientation -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            !fullVideo -> restoreOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             userOrientation != null -> userOrientation!!
             shapeW > 0 && shapeH > 0 ->
                 if (shapeW > shapeH * 1.05f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
