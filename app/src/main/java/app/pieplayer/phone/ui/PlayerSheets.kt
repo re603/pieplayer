@@ -114,7 +114,7 @@ fun PlayerSheet(
                 .padding(8.dp)
                 .widthIn(max = 400.dp)
                 .fillMaxWidth()
-                .heightIn(max = maxHeight * 0.86f)
+                .heightIn(max = maxHeight)
                 .clip(RoundedCornerShape(12.dp))
                 .background(PlayerColors.sheet)
                 .pointerInput(Unit) { detectTapGestures { } }
