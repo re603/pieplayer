@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Helpers for building PiePlayer and driving it on an emulator or phone (Git Bash).
+#   source tools/dev.sh            (DEV=emulator-5554 by default; PKG is the debug build)
+#   build [task] / install [variant] / launch / openfile <device path> [mime]
+#   shot <name> (kept, in ../work-screenshots/v2) / peek [name] (small copy to look at)
+#   tap / swipe / hold / dtap / key / back / ui [filter] / tapl <label> / logs
+TOOLS="$(cygpath -m "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
+PHONE="$(dirname "$TOOLS")"
+ADB="$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
+DEV="${DEV:-emulator-5554}"
+PKG="${PKG:-app.pieplayer.phone.dev}"
+SHOTS="${SHOTS:-$(dirname "$PHONE")/work-screenshots/v2}"
+export JAVA_HOME="${JAVA_HOME:-C:/Program Files/Android/Android Studio/jbr}"
+export MSYS_NO_PATHCONV=1
+
+a()     { "$ADB" -s "$DEV" "$@"; }
+sh_()   { a shell "$@"; }
+build() { (cd "$PHONE" && ./gradlew.bat "${1:-:app:assembleDebug}" --console=plain -q 2>&1 | grep -E "^e: |error:|FAILED|went wrong" | sed 's#file:///.*/app/pieplayer/phone/##' | head -40; echo "build done"); }
+install() { local v="${1:-debug}" abi="${2:-x86_64}"; a install -r "$(ls "$PHONE"/app/build/outputs/apk/$v/*$abi*.apk | head -1)" 2>&1 | tail -1; }
+launch() { sh_ am start -n "$PKG/app.pieplayer.phone.ui.MainActivity" >/dev/null; }
+stopapp() { sh_ am force-stop "$PKG"; }
+openfile() { sh_ am start -a android.intent.action.VIEW -d "file://$1" -t "${2:-video/*}" -n "$PKG/app.pieplayer.phone.ui.MainActivity" >/dev/null; }
+grant() { for p in READ_MEDIA_VIDEO READ_MEDIA_AUDIO POST_NOTIFICATIONS READ_EXTERNAL_STORAGE; do sh_ pm grant "$PKG" android.permission.$p 2>/dev/null; done; }
+shot()  { mkdir -p "$SHOTS"; a exec-out screencap -p > "$SHOTS/$1.png"; echo "$SHOTS/$1.png"; }
+peek()  { mkdir -p "$SHOTS/small"; local n="${1:-peek}"; a exec-out screencap -p > "$SHOTS/small/$n-full.png"; ffmpeg -v error -y -i "$SHOTS/small/$n-full.png" -vf "scale='if(gt(iw,ih),900,-2)':'if(gt(iw,ih),-2,900)'" "$SHOTS/small/$n.png"; rm -f "$SHOTS/small/$n-full.png"; echo "$SHOTS/small/$n.png"; }
+tap()   { sh_ input tap "$1" "$2"; }
+swipe() { sh_ input swipe "$1" "$2" "$3" "$4" "${5:-300}"; }
+hold()  { sh_ input swipe "$1" "$2" "$1" "$2" "${3:-900}"; }
+dtap()  { sh_ "input tap $1 $2 & sleep 0.08; input tap $1 $2; wait"; }
+key()   { sh_ input keyevent "$1"; }
+back()  { key 4; }
+ui()    { sh_ "rm -f /sdcard/pp-ui.xml; uiautomator dump /sdcard/pp-ui.xml" >/dev/null 2>&1; a exec-out cat /sdcard/pp-ui.xml | python -I "$TOOLS/ui.py" "$@"; }
+tapl()  { local p; p=$(ui "$1" | head -1 | cut -d' ' -f1); if [ -n "$p" ]; then tap "${p%,*}" "${p#*,}"; echo "tapped $1 at $p"; else echo "NOT FOUND: $1"; return 1; fi; }
+logs()  { a logcat -d -t 4000 | grep -E "PieEngine|PieService|AndroidRuntime|FATAL EXCEPTION" | tail -"${1:-30}" | cut -c1-240; }
+sheet() { # sheet <out-name> <shot>... : tile kept shots into one small image to look at
+  local out="$SHOTS/small/$1.png"; shift; local n=$# ins=() f="" i=0; mkdir -p "$SHOTS/small"
+  for s in "$@"; do ins+=(-i "$SHOTS/$s.png"); f+="[$i]scale=-2:${CELL:-760}[v$i];"; i=$((i+1)); done
+  for j in $(seq 0 $((n-1))); do f+="[v$j]"; done
+  ffmpeg -v error -y "${ins[@]}" -filter_complex "${f}hstack=inputs=$n" "$out" && echo "$out"; }

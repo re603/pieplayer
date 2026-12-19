@@ -21,8 +21,9 @@ android {
         applicationId = "app.pieplayer.phone"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+        manifestPlaceholders["appLabel"] = "PiePlayer"
     }
 
     signingConfigs {
@@ -37,6 +38,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs next to the released app while developing.
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "PiePlayer dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -44,6 +50,13 @@ android {
             if (keystoreProps.containsKey("storeFile")) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        // The release build under another name, so a test version can sit next to the released app.
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "PiePlayer 2 test"
+            matchingFallbacks += "release"
         }
     }
 

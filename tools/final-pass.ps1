@@ -42,7 +42,7 @@ function Part2 {   # items 4-9, 11, 12, 29
     foreach ($f in $files) {
         A logcat -c
         $enc = [uri]::EscapeUriString($f[1]) -replace '#', '%23'
-        Sh am start -a android.intent.action.VIEW -d "file://$enc" -t $f[2] -n "$Pkg/.ui.PlayerActivity" 2>&1 | Out-Null
+        Sh am start -a android.intent.action.VIEW -d "file://$enc" -t $f[2] -n "$Pkg/app.pieplayer.phone.ui.MainActivity" 2>&1 | Out-Null
         Start-Sleep -Seconds 5; Shot $f[0] | Out-Null
         "{0,-18} {1,-20} {2}" -f $f[0], (Session-State), (Start-Times)
     }
@@ -83,7 +83,7 @@ function Part3 {   # items 10, 13-18
     Ui-Tap "Picture size" | Out-Null; Start-Sleep -Milliseconds 700; "16 back to: " + ((((Ui-Texts) -split ' \| ') | Where-Object { $_ -in 'Fit', 'Fill', 'Stretch' }) -join '')
     Play-Player; Start-Sleep -Milliseconds 800; Pause-Player
     Ui-Tap "Lock screen" | Out-Null; Start-Sleep -Milliseconds 800; Shot "17-screen-locked" | Out-Null
-    Sh input keyevent 4; Start-Sleep -Milliseconds 500; "17 still in player after Back while locked: " + [bool](Sh dumpsys activity activities | Select-String 'topResumedActivity.*PlayerActivity')
+    Sh input keyevent 4; Start-Sleep -Milliseconds 500; "17 still in player after Back while locked: " + [bool](Sh dumpsys activity activities | Select-String 'topResumedActivity.*MainActivity')
     Sh input tap 600 300; Start-Sleep -Milliseconds 400; Sh input tap 1200 498; Start-Sleep -Milliseconds 800; "17 unlocked: " + [bool](Ui-Find "Lock screen")
     Open-File "/sdcard/Movies/Tests/hevc-10bit.mkv" "video/x-matroska" 2>&1 | Out-Null; Start-Sleep -Seconds 3; Pause-Player
     "18 start: " + (Title); Ui-Tap "Next" | Out-Null; Start-Sleep -Seconds 3; Pause-Player; "18 after Next: " + (Title); Shot "18a-after-next" | Out-Null

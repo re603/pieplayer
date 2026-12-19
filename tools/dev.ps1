@@ -55,7 +55,7 @@ function Ui-Find([string]$label, [switch]$Contains) {
 }
 function Ui-Tap([string]$label, [switch]$Contains) { $p = Ui-Find $label -Contains:$Contains; if ($p) { Sh input tap ([int]$p.X) ([int]$p.Y); "tapped '$label' at $([int]$p.X),$([int]$p.Y)" } else { "NOT FOUND: $label" } }
 function Ui-Texts { $x = Ui-Dump; ($x.SelectNodes('//node') | ForEach-Object { if ($_.text) { $_.text } elseif ($_.'content-desc') { "[" + $_.'content-desc' + "]" } } | Where-Object { $_ }) -join ' | ' }
-function Open-File([string]$devicePath, [string]$mime = "video/*") { Sh am start -a android.intent.action.VIEW -d "file://$devicePath" -t $mime -n "$Pkg/.ui.PlayerActivity" | Out-Null }
+function Open-File([string]$devicePath, [string]$mime = "video/*") { Sh am start -a android.intent.action.VIEW -d "file://$devicePath" -t $mime -n "$Pkg/app.pieplayer.phone.ui.MainActivity" | Out-Null }
 function Screen-Size { $l = (Sh dumpsys window displays | Select-String 'cur=(\d+)x(\d+)' | Select-Object -First 1); $m = [regex]::Match($l.Line, 'cur=(\d+)x(\d+)'); [pscustomobject]@{ W = [int]$m.Groups[1].Value; H = [int]$m.Groups[2].Value } }
 function Show-Controls { $s = Screen-Size; Sh input tap ([int]($s.W/2)) ([int]($s.H*0.3)) }
 function Controls-On { if (-not (Ui-Find "Lock screen")) { Show-Controls; Start-Sleep -Milliseconds 700 } }

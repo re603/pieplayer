@@ -10,52 +10,52 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,17 +71,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pieplayer.phone.R
 import app.pieplayer.phone.data.MediaEntry
+import app.pieplayer.phone.data.MediaFolder
 import app.pieplayer.phone.data.MediaRepository
 import app.pieplayer.phone.data.Prefs
 import app.pieplayer.phone.data.Progress
@@ -95,13 +101,11 @@ import app.pieplayer.phone.playback.PlayerEngine
 
 private const val LONG_AUDIO_MS = 10 * 60 * 1000L
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     permissionTick: Int,
     onRequestPermission: () -> Unit,
     onPlay: (List<MediaEntry>, Int) -> Unit,
-    onOpenPlayer: () -> Unit,
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -109,7 +113,6 @@ fun LibraryScreen(
     var audioFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var sortMenu by remember { mutableStateOf(false) }
 
     val videos by MediaRepository.videos.collectAsState()
     val audio by MediaRepository.audio.collectAsState()
@@ -147,97 +150,68 @@ fun LibraryScreen(
         searching = false
         query = ""
     }
+    fun closeFolder() {
+        if (isAudioTab) audioFolder = null else videoFolder = null
+    }
     BackHandler(enabled = searching || folder != null) {
-        when {
-            searching -> closeSearch()
-            isAudioTab -> audioFolder = null
-            else -> videoFolder = null
-        }
+        if (searching) closeSearch() else closeFolder()
     }
 
-    Scaffold(
-        topBar = {
-            if (searching) {
-                SearchBar(
-                    query = query,
-                    hint = if (isAudioTab) "Search audio" else "Search videos",
-                    onQuery = { query = it },
-                    onClose = ::closeSearch,
-                )
-            } else {
-                TopAppBar(
-                    title = { Text(folder?.name ?: "PiePlayer", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = {
-                        if (folder != null) {
-                            IconButton(onClick = { if (isAudioTab) audioFolder = null else videoFolder = null }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                            }
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { searching = true }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search")
-                        }
-                        Box {
-                            IconButton(onClick = { sortMenu = true }) {
-                                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
-                            }
-                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                SortKey.entries.forEach { key ->
-                                    DropdownMenuItem(
-                                        text = { Text(key.label) },
-                                        leadingIcon = {
-                                            if (key == sortKey) Icon(Icons.Rounded.Check, contentDescription = null)
-                                            else Spacer(Modifier.size(24.dp))
-                                        },
-                                        onClick = { Prefs.setSort(key, sortAsc); sortMenu = false },
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(if (sortAsc) "Ascending" else "Descending") },
-                                    leadingIcon = { Spacer(Modifier.size(24.dp)) },
-                                    onClick = { Prefs.setSort(sortKey, !sortAsc) },
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-        },
-        bottomBar = {
-            if (playerState.entry != null) MiniPlayer(onOpen = onOpenPlayer)
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!searching && folder == null) {
-                PrimaryTabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Video") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Audio") })
+    // Room at the end of every list for the phone's navigation bar and for the small player.
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listEnd = navBottom + if (playerState.entry != null) 136.dp else 16.dp
+
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+    ) {
+        when {
+            searching -> SearchBar(
+                query = query,
+                hint = if (isAudioTab) "Search audio" else "Search videos",
+                onQuery = { query = it },
+                onClose = ::closeSearch,
+            )
+            folder != null -> TopBar(onBack = ::closeFolder, onSearch = { searching = true }, sortKey = sortKey, sortAsc = sortAsc)
+            else -> {
+                TopBar(onBack = null, onSearch = { searching = true }, sortKey = sortKey, sortAsc = sortAsc)
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
+                    TabPill("Video", tab == 0) { tab = 0 }
+                    TabPill("Audio", tab == 1) { tab = 1 }
                 }
             }
+        }
+
+        Box(Modifier.fillMaxSize()) {
             when {
                 !hasPermission -> PermissionPrompt(isAudioTab, onRequestPermission)
-                !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 3.dp)
+                }
                 searching -> {
                     if (query.isBlank()) {
                         EmptyMessage("Type part of a file name")
                     } else if (searchResults.isEmpty()) {
                         EmptyMessage("Nothing found for \"${query.trim()}\"")
                     } else {
-                        MediaList(searchResults, progress, onPlay)
+                        MediaList(searchResults, progress, listEnd, header = null, onPlay = onPlay)
                     }
                 }
-                folder != null -> key(folder.path, sortKey, sortAsc) { MediaList(folderItems, progress, onPlay) }
+                folder != null -> key(folder.path, sortKey, sortAsc) {
+                    MediaList(folderItems, progress, listEnd, header = folder, onPlay = onPlay)
+                }
                 items.isEmpty() -> EmptyMessage(
                     if (isAudioTab) "No audio files found on this phone" else "No videos found on this phone"
                 )
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listEnd)) {
                     if (!isAudioTab && continueWatching.isNotEmpty()) {
                         item(key = "continue") {
                             SectionTitle("Continue watching")
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 items(continueWatching, key = { it.key }) { entry ->
@@ -248,16 +222,101 @@ fun LibraryScreen(
                         }
                     }
                     items(folders, key = { it.path }) { f ->
-                        FolderRow(
-                            name = f.name,
-                            count = f.items.size,
-                            isAudio = isAudioTab,
-                            onClick = { if (isAudioTab) audioFolder = f.path else videoFolder = f.path },
-                        )
+                        FolderRow(f, isAudioTab) { if (isAudioTab) audioFolder = f.path else videoFolder = f.path }
                     }
                 }
             }
         }
+    }
+    }
+}
+
+// ====================================================================== top of the screen
+
+@Composable
+private fun TopBar(onBack: (() -> Unit)?, onSearch: () -> Unit, sortKey: SortKey, sortAsc: Boolean) {
+    var sortMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            Spacer(Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.width(16.dp))
+            Box(
+                Modifier.size(width = 30.dp, height = 22.dp).clip(RoundedCornerShape(7.dp)).background(PieOrange),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    modifier = Modifier.requiredSize(44.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "PiePlayer",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.6).sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        IconButton(onClick = onSearch) {
+            Icon(Icons.Outlined.Search, contentDescription = "Search")
+        }
+        Box {
+            IconButton(onClick = { sortMenu = true }) {
+                Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = "Sort")
+            }
+            DropdownMenu(
+                expanded = sortMenu,
+                onDismissRequest = { sortMenu = false },
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                SortKey.entries.forEach { key ->
+                    DropdownMenuItem(
+                        text = { Text(key.label) },
+                        leadingIcon = {
+                            if (key == sortKey) Icon(Icons.Rounded.Check, contentDescription = null)
+                            else Spacer(Modifier.size(24.dp))
+                        },
+                        onClick = { Prefs.setSort(key, sortAsc); sortMenu = false },
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DropdownMenuItem(
+                    text = { Text(if (sortAsc) "Ascending" else "Descending") },
+                    leadingIcon = { Spacer(Modifier.size(24.dp)) },
+                    onClick = { Prefs.setSort(sortKey, !sortAsc) },
+                )
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+    }
+}
+
+@Composable
+private fun TabPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(end = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text,
+            fontSize = 16.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
     }
 }
 
@@ -266,47 +325,56 @@ private fun SearchBar(query: String, hint: String, onQuery: (String) -> Unit, on
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Surface(color = MaterialTheme.colorScheme.surface) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(start = 4.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close search")
+        }
         Row(
             Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(64.dp)
-                .padding(horizontal = 4.dp),
+                .weight(1f)
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(start = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close search")
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(hint, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onBackground),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
             }
-            TextField(
-                value = query,
-                onValueChange = onQuery,
-                modifier = Modifier.weight(1f).focusRequester(focus),
-                placeholder = { Text(hint) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear") }
+                IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, contentDescription = "Clear") }
+            } else {
+                Spacer(Modifier.width(16.dp))
             }
         }
     }
 }
 
+// ====================================================================== pieces
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 10.dp),
     )
 }
 
@@ -314,6 +382,27 @@ private fun SectionTitle(text: String) {
 private fun EmptyMessage(text: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The filled, rounded button used for the main action on a page. */
+@Composable
+private fun PillButton(text: String, modifier: Modifier = Modifier, icon: Boolean = false, onClick: () -> Unit) {
+    Row(
+        modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.inverseOnSurface)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.inverseOnSurface)
     }
 }
 
@@ -325,53 +414,42 @@ private fun PermissionPrompt(isAudio: Boolean, onRequest: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            if (isAudio) Icons.Rounded.MusicNote else Icons.Rounded.Movie,
+            if (isAudio) Icons.Rounded.MusicNote else Icons.Outlined.Movie,
             contentDescription = null,
             modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
         Text(
             if (isAudio) "PiePlayer needs permission to see the audio files on this phone."
             else "PiePlayer needs permission to see the videos on this phone.",
             textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onRequest) { Text("Allow access") }
+        PillButton("Allow access", onClick = onRequest)
     }
 }
 
 @Composable
-private fun FolderRow(name: String, count: Int, isAudio: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val noun = if (isAudio) "audio file" else "video"
-            Text(
-                "$count $noun${if (count == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun DurationBadge(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+            .padding(4.dp)
+            .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    )
 }
 
+/** The thin line along the bottom of a thumbnail that shows how far the file was played. */
 @Composable
-private fun MediaList(list: List<MediaEntry>, progress: Map<String, Progress>, onPlay: (List<MediaEntry>, Int) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
-        itemsIndexed(list, key = { _, e -> e.uri.toString() }) { i, entry ->
-            MediaRow(entry, progress[entry.key]) { onPlay(list, i) }
-        }
+private fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.dp) {
+    Box(modifier.fillMaxWidth().height(height).background(Color.White.copy(alpha = 0.35f))) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -388,10 +466,141 @@ fun Thumb(entry: MediaEntry, modifier: Modifier = Modifier) {
             Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             Icon(
-                if (entry.isAudio) Icons.Rounded.MusicNote else Icons.Rounded.Movie,
+                if (entry.isAudio) Icons.Rounded.MusicNote else Icons.Outlined.Movie,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+// ====================================================================== folders
+
+@Composable
+private fun FolderRow(folder: MediaFolder, isAudio: Boolean, onClick: () -> Unit) {
+    val count = folder.items.size
+    val first = folder.items.firstOrNull()
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isAudio) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                if (first != null) Thumb(first, Modifier.fillMaxSize())
+                else Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            // A stack of cards: the folder's first video on top.
+            Column(Modifier.width(160.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.fillMaxWidth(0.84f).height(3.dp)
+                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                )
+                Spacer(Modifier.height(1.dp))
+                Box(
+                    Modifier.fillMaxWidth(0.92f).height(3.dp)
+                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.32f), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                )
+                Spacer(Modifier.height(1.dp))
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+                    if (first != null) Thumb(first, Modifier.fillMaxSize())
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("$count", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                folder.name,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            val noun = if (isAudio) "audio file" else "video"
+            Text(
+                "$count $noun${if (count == 1) "" else "s"}",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The top of an opened folder: picture, name, how much is in it, and "Play all". */
+@Composable
+private fun FolderHeader(folder: MediaFolder, items: List<MediaEntry>, onPlayAll: () -> Unit) {
+    val first = items.firstOrNull() ?: return
+    val isAudio = first.isAudio
+    val total = items.sumOf { it.durationMs.coerceAtLeast(0) }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
+        if (!isAudio) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+                Thumb(first, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        Text(
+            folder.name,
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        val noun = if (isAudio) "audio file" else "video"
+        val parts = buildList {
+            add("Folder")
+            add("${items.size} $noun${if (items.size == 1) "" else "s"}")
+            if (total > 0) add(formatLength(total))
+        }
+        Text(parts.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        PillButton("Play all", Modifier.fillMaxWidth(), icon = true, onClick = onPlayAll)
+    }
+}
+
+private fun formatLength(ms: Long): String {
+    val minutes = ms / 60_000
+    return when {
+        minutes >= 60 -> "${minutes / 60} h ${minutes % 60} min"
+        minutes >= 1 -> "$minutes min"
+        else -> "${ms / 1000} s"
+    }
+}
+
+// ====================================================================== files
+
+@Composable
+private fun MediaList(
+    list: List<MediaEntry>,
+    progress: Map<String, Progress>,
+    listEnd: Dp,
+    header: MediaFolder?,
+    onPlay: (List<MediaEntry>, Int) -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = listEnd)) {
+        if (header != null) {
+            item(key = "header") { FolderHeader(header, list) { onPlay(list, 0) } }
+        }
+        itemsIndexed(list, key = { _, e -> e.uri.toString() }) { i, entry ->
+            MediaRow(entry, progress[entry.key]) { onPlay(list, i) }
         }
     }
 }
@@ -402,45 +611,29 @@ private fun MediaRow(entry: MediaEntry, progress: Progress?, onClick: () -> Unit
     val showProgress = progress != null && (progress.finished || progress.positionMs > 0) &&
         (!entry.isAudio || duration >= LONG_AUDIO_MS)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = if (entry.isAudio) 6.dp else 8.dp),
+        verticalAlignment = if (entry.isAudio) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (entry.isAudio) {
-            Thumb(entry, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
+            Thumb(entry, Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)))
         } else {
-            Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+            Box(Modifier.width(160.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
                 Thumb(entry, Modifier.fillMaxSize())
-                if (duration > 0) {
-                    Text(
-                        formatTime(duration),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
-                if (showProgress) {
-                    LinearProgressIndicator(
-                        progress = { progress!!.fraction },
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
-                        trackColor = Color.Black.copy(alpha = 0.4f),
-                        drawStopIndicator = {},
-                    )
-                }
+                if (duration > 0) DurationBadge(formatTime(duration), Modifier.align(Alignment.BottomEnd))
+                if (showProgress) ProgressLine(progress!!.fraction, Modifier.align(Alignment.BottomCenter))
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 entry.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = if (entry.isAudio) 1 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(3.dp))
             val details = buildList {
                 if (entry.isAudio) {
                     entry.artist?.let { add(it) }
@@ -451,18 +644,16 @@ private fun MediaRow(entry: MediaEntry, progress: Progress?, onClick: () -> Unit
             }.joinToString(" · ")
             Text(
                 details,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (showProgress && entry.isAudio) {
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { progress!!.fraction },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    drawStopIndicator = {},
-                )
+                Spacer(Modifier.height(5.dp))
+                Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outlineVariant)) {
+                    Box(Modifier.fillMaxWidth(progress!!.fraction).height(2.dp).background(MaterialTheme.colorScheme.primary))
+                }
             }
         }
     }
@@ -470,83 +661,30 @@ private fun MediaRow(entry: MediaEntry, progress: Progress?, onClick: () -> Unit
 
 @Composable
 private fun ContinueCard(entry: MediaEntry, progress: Progress?, onClick: () -> Unit) {
-    Column(Modifier.width(168.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+    Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
             Thumb(entry, Modifier.fillMaxSize())
-            if (progress != null) {
-                LinearProgressIndicator(
-                    progress = { progress.fraction },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
-                    trackColor = Color.Black.copy(alpha = 0.4f),
-                    drawStopIndicator = {},
-                )
-            }
+            val duration = entry.durationMs.takeIf { it > 0 } ?: progress?.durationMs ?: 0L
+            if (duration > 0) DurationBadge(formatTime(duration), Modifier.align(Alignment.BottomEnd).padding(bottom = 3.dp))
+            if (progress != null) ProgressLine(progress.fraction, Modifier.align(Alignment.BottomCenter), height = 4.dp)
         }
         Text(
             entry.title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
         if (progress != null) {
             Text(
                 "${formatTime(progress.positionMs)} / ${formatTime(progress.durationMs)}",
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp, bottom = 2.dp),
             )
-        }
-    }
-}
-
-/** Bar at the bottom of the lists while something is loaded in the player. */
-@Composable
-private fun MiniPlayer(onOpen: () -> Unit) {
-    val st by PlayerEngine.state.collectAsState()
-    val position by PlayerEngine.position.collectAsState()
-    val entry = st.entry ?: return
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
-        Column(Modifier.navigationBarsPadding()) {
-            LinearProgressIndicator(
-                progress = { if (st.durationMs > 0) (position.toFloat() / st.durationMs).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                drawStopIndicator = {},
-            )
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val art = st.art
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (art != null) {
-                        Image(art.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(if (st.audioOnly) Icons.Rounded.MusicNote else Icons.Rounded.Movie, contentDescription = null)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "${formatTime(position)} / ${formatTime(st.durationMs)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { PlayerEngine.togglePlay() }) {
-                    Icon(
-                        if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (st.playing) "Pause" else "Play",
-                    )
-                }
-                IconButton(onClick = { PlayerEngine.stop() }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
-                }
-            }
         }
     }
 }
