@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
                             pageColor = pageColor,
                             createVideoLayout = { context ->
                                 VLCVideoLayout(context).also { layout ->
+                                    layout.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     videoLayout = layout
                                     layout.post { if (started && videoLayout === layout) PlayerEngine.attach(layout) }
                                 }
@@ -167,6 +168,7 @@ class MainActivity : ComponentActivity() {
                 val st = PlayerEngine.state.value
                 if (st.entry?.key == entry.key && !st.ended && st.error == null) {
                     PlayerEngine.setPlaylistAround(list)
+                    if (!st.playing) PlayerEngine.resume()
                 } else {
                     PlayerEngine.play(list, index.coerceAtLeast(0), expectScreen = true)
                 }
@@ -239,7 +241,8 @@ class MainActivity : ComponentActivity() {
         val entry = list.getOrNull(index) ?: return
         val st = PlayerEngine.state.value
         if (st.entry?.key == entry.key && !st.ended && st.error == null) {
-            PlayerEngine.setPlaylistAround(list)   // already playing: just show it
+            PlayerEngine.setPlaylistAround(list)   // already loaded: show it and carry on playing
+            if (!st.playing) PlayerEngine.resume()
         } else {
             PlayerEngine.play(list, index, expectScreen = true)
         }
@@ -293,6 +296,7 @@ class MainActivity : ComponentActivity() {
         }
         val full = entry != null && playerFull.value
         val fullVideo = full && !st.audioOnly
+        PlayerEngine.setCompact(entry != null && !full && !inPip.value)
 
         if (entry != null && st.playing && !st.audioOnly) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

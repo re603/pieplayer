@@ -1,6 +1,7 @@
 package app.pieplayer.phone.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -36,6 +37,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -48,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -128,7 +134,25 @@ fun PlayerOverlay(
             }
             .background(Color.Black)
     ) {
-        AndroidView(factory = createVideoLayout, modifier = Modifier.fillMaxSize(), onRelease = releaseVideoLayout)
+        // The playback library assumes its view has the same shape as the screen (tall on an upright
+        // phone, wide on a turned one) and draws the picture too small when it does not. So the view is
+        // quietly made a little taller or wider than the box where needed; the picture stays centred in
+        // the box and the extra part is empty and clipped away.
+        val portraitScreen = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            AndroidView(
+                factory = createVideoLayout,
+                onRelease = releaseVideoLayout,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val viewW = if (!portraitScreen && w <= h) h + 2 else w
+                    val viewH = if (portraitScreen && h <= w) w + 2 else h
+                    val placeable = measurable.measure(Constraints.fixed(viewW, viewH))
+                    layout(w, h) { placeable.place((w - viewW) / 2, (h - viewH) / 2) }
+                },
+            )
+        }
 
         when {
             inPip -> {}
@@ -252,6 +276,20 @@ private fun MiniPlayer(st: PlayerState, onExpand: () -> Unit, onDrag: (Float) ->
         }
         IconButton(onClick = { PlayerEngine.stop() }, modifier = Modifier.align(Alignment.TopEnd)) {
             Icon(Icons.Outlined.Close, contentDescription = "Close player", tint = Color.White)
+        }
+        // Music has no picture to recognise it by, so the small player names the song.
+        val entry = st.entry
+        if (st.audioOnly && entry != null) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                    .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 8.dp)
+            ) {
+                Text(
+                    entry.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         MiniProgress(st.durationMs, Modifier.align(Alignment.BottomCenter))
     }

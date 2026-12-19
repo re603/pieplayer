@@ -37,3 +37,12 @@ sheet() { # sheet <out-name> <shot>... : tile kept shots into one small image to
   for s in "$@"; do ins+=(-i "$SHOTS/$s.png"); f+="[$i]scale=-2:${CELL:-760}[v$i];"; i=$((i+1)); done
   for j in $(seq 0 $((n-1))); do f+="[v$j]"; done
   ffmpeg -v error -y "${ins[@]}" -filter_complex "${f}hstack=inputs=$n" "$out" && echo "$out"; }
+cur()   { sh_ "dumpsys window displays | grep -o 'cur=[0-9x]*' | head -1" | tr -d '\r' | sed 's/cur=//'; }
+front() { sh_ "dumpsys window | grep mCurrentFocus" | tr -d '\r' | grep -q "$PKG" && echo yes || echo NO; }
+# In the full-screen player: make sure the controls are showing (tap a quiet spot if they are not).
+controls() { ui Settings | grep -q . && return 0; local s; s=$(cur); tap $(( ${s%x*} / 2 )) $(( ${s#*x} * 28 / 100 )); sleep 0.6; ui Settings | grep -q . || echo "controls did not show"; }
+# tap an item whose label is exactly this (tapl matches part of a label, which can hit the wrong thing)
+tapx()  { local p; p=$(ui | awk -v want="$1" '{ l=$0; sub(/^[0-9,]+  \[[0-9x]+\]  /, "", l); sub(/  [CSL]*$/, "", l); if (l==want) { print $1; exit } }'); if [ -n "$p" ]; then tap "${p%,*}" "${p#*,}"; echo "tapped $1 at $p"; else echo "NOT FOUND: $1"; return 1; fi; }
+# In the full-screen player: open the options sheet. The controls hide themselves after a few seconds,
+# so this never relies on them still being there a moment later.
+gear()  { local s w h; s=$(cur); w=${s%x*}; h=${s#*x}; if ui Settings | grep -q .; then tap $(( w / 2 )) $(( h * 28 / 100 )); sleep 0.5; fi; tap $(( w / 2 )) $(( h * 28 / 100 )); sleep 0.5; tap $(( w - 74 )) 74; sleep 0.6; ui "Playback speed" | grep -q . || echo "sheet did not open"; }

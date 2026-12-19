@@ -380,7 +380,7 @@ object PlayerEngine {
         p.media = media
         media.release()
         p.rate = old.speed
-        p.videoScale = old.scale.toVlc()
+        p.videoScale = shownScale(old.scale)
 
         _position.value = resumeAt
         val loadId = old.loadId + 1
@@ -711,9 +711,20 @@ object PlayerEngine {
     }
 
     fun setScale(mode: ScaleMode) {
-        player?.videoScale = mode.toVlc()
         _state.update { it.copy(scale = mode) }
+        player?.videoScale = shownScale(mode)
     }
+
+    /** The small player always shows the whole picture, whatever picture size is chosen for full screen. */
+    private var compact = false
+
+    fun setCompact(on: Boolean) {
+        if (compact == on) return
+        compact = on
+        player?.videoScale = shownScale(_state.value.scale)
+    }
+
+    private fun shownScale(chosen: ScaleMode): MediaPlayer.ScaleType = (if (compact) ScaleMode.FIT else chosen).toVlc()
 
     fun addSubtitleFile(path: String) {
         val p = player ?: return
@@ -773,7 +784,7 @@ object PlayerEngine {
         runCatching {
             if (p.vlcVout.areViewsAttached()) p.detachViews()
             p.attachViews(l, null, true, USE_TEXTURE_VIEW)
-            p.videoScale = _state.value.scale.toVlc()
+            p.videoScale = shownScale(_state.value.scale)
             viewsAttached = true
             startDeferred(_state.value.loadId)
         }.onFailure { Log.w(TAG, "attach failed", it) }
