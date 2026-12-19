@@ -54,6 +54,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -547,13 +550,7 @@ private fun FolderHeader(folder: MediaFolder, items: List<MediaEntry>, onPlayAll
     val first = items.firstOrNull() ?: return
     val isAudio = first.isAudio
     val total = items.sumOf { it.durationMs.coerceAtLeast(0) }
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
-        if (!isAudio) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
-                Thumb(first, Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.height(14.dp))
-        }
+    val info: @Composable () -> Unit = {
         Text(
             folder.name,
             fontSize = 24.sp,
@@ -573,6 +570,28 @@ private fun FolderHeader(folder: MediaFolder, items: List<MediaEntry>, onPlayAll
         Text(parts.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(14.dp))
         PillButton("Play all", Modifier.fillMaxWidth(), icon = true, onClick = onPlayAll)
+    }
+    val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val edges = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+    if (sideways && !isAudio) {
+        // On a sideways screen the picture sits beside the name, so the list starts without scrolling.
+        Row(edges, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(240.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+                Thumb(first, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.width(20.dp))
+            Column(Modifier.widthIn(max = 420.dp)) { info() }
+        }
+    } else {
+        Column(edges) {
+            if (!isAudio) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
+                    Thumb(first, Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            info()
+        }
     }
 }
 

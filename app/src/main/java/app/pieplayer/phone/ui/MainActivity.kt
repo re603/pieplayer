@@ -105,12 +105,10 @@ class MainActivity : ComponentActivity() {
                         onRequestPermission = ::requestMediaPermissions,
                         onPlay = ::play,
                     )
-                    val pageColor = MaterialTheme.colorScheme.background
                     PieTheme(dark = true) {
                         PlayerOverlay(
                             full = playerFull.value,
                             inPip = inPip.value,
-                            pageColor = pageColor,
                             createVideoLayout = { context ->
                                 VLCVideoLayout(context).also { layout ->
                                     layout.setBackgroundColor(android.graphics.Color.TRANSPARENT)

@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +76,6 @@ import kotlin.math.roundToInt
 fun PlayerOverlay(
     full: Boolean,
     inPip: Boolean,
-    pageColor: Color,
     createVideoLayout: (Context) -> VLCVideoLayout,
     releaseVideoLayout: (VLCVideoLayout) -> Unit,
     onMinimise: () -> Unit,
@@ -149,6 +149,13 @@ fun PlayerOverlay(
                     placeable.place(left.roundToInt(), top.roundToInt())
                 }
             }
+            // Rounds the small player. The picture shows through a hole in the app's own drawing,
+            // and that hole is clipped along with everything else in this box.
+            .graphicsLayer {
+                val r = 12.dp.toPx() * shrink.value
+                clip = r > 0.5f
+                shape = RoundedCornerShape(r)
+            }
             .background(Color.Black)
     ) {
         // The playback library assumes its view has the same shape as the screen (tall on an upright
@@ -198,28 +205,6 @@ fun PlayerOverlay(
                         if (abs(miniDragX) > miniW * 0.45f) PlayerEngine.stop() else miniDragX = 0f
                     },
                 )
-            }
-        }
-
-        // The picture is drawn by the phone underneath the app and cannot be given round corners itself,
-        // so the corners of the small player are covered with the colour of the page behind it.
-        if (!expanded) {
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = ((shrink.value - 0.8f) * 5f).coerceIn(0f, 1f) }) {
-                val r = 12.dp.toPx()
-                val corners = listOf(
-                    Offset(0f, 0f) to Offset(r, r),
-                    Offset(size.width - r, 0f) to Offset(size.width - r, r),
-                    Offset(0f, size.height - r) to Offset(r, size.height - r),
-                    Offset(size.width - r, size.height - r) to Offset(size.width - r, size.height - r),
-                )
-                corners.forEach { (square, centre) ->
-                    val cut = Path.combine(
-                        PathOperation.Difference,
-                        Path().apply { addRect(Rect(square, Size(r, r))) },
-                        Path().apply { addOval(Rect(centre, r)) },
-                    )
-                    drawPath(cut, pageColor)
-                }
             }
         }
 
