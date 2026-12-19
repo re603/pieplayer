@@ -223,6 +223,8 @@ fun VideoOverlay(
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
+                            // While holding for 2x, moving the finger does nothing else.
+                            if (holdSpeed != null && mode == 0) mode = -1
                             if (pressed.size >= 2) {
                                 if (mode == 2) onPullEnd(false)
                                 if (mode == 1) swipeSeek = null

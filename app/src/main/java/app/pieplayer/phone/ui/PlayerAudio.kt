@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +66,7 @@ private val AudioBackground = Color(0xFF0F0F0F)
 
 /** The full-screen player for an audio file: cover, name, seek bar and buttons. */
 @Composable
-fun AudioPlayer(st: PlayerState, onMinimise: () -> Unit) {
+fun AudioPlayer(st: PlayerState, onMinimise: () -> Unit, onPull: (Float) -> Unit, onPullEnd: (Boolean) -> Unit) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
@@ -77,6 +78,18 @@ fun AudioPlayer(st: PlayerState, onMinimise: () -> Unit) {
             .fillMaxSize()
             .background(AudioBackground)
             .pointerInput(Unit) { detectTapGestures { } }
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onDragEnd = { onPullEnd(pulled > size.height * 0.1f) },
+                    onDragCancel = { onPullEnd(false) },
+                ) { change, amount ->
+                    change.consume()
+                    pulled = (pulled + amount).coerceAtLeast(0f)
+                    onPull((pulled / (size.height * 0.8f)).coerceIn(0f, 1f))
+                }
+            }
     ) {
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
             if (landscape) {

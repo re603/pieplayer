@@ -116,6 +116,23 @@ fun PlayerOverlay(
 
     BackHandler(enabled = full && !inPip) { onBack() }
 
+    val portraitScreen = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val onPull: (Float) -> Unit = { fraction -> scope.launch { shrink.snapTo(fraction.coerceIn(0f, 1f)) } }
+    val onPullEnd: (Boolean) -> Unit = { commit ->
+        if (commit) onMinimise() else scope.launch { shrink.animateTo(0f, tween(180)) }
+    }
+
+    // What shows around the player while it is being pulled down: on an upright screen the lists come
+    // into view; on a turned screen it stays black, because the lists only appear once the phone
+    // has turned back upright.
+    if (full && !inPip) {
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = if (portraitScreen) (1f - shrink.value * 2.5f).coerceIn(0f, 1f) else 1f }
+                .background(Color.Black)
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -138,7 +155,6 @@ fun PlayerOverlay(
         // phone, wide on a turned one) and draws the picture too small when it does not. So the view is
         // quietly made a little taller or wider than the box where needed; the picture stays centred in
         // the box and the extra part is empty and clipped away.
-        val portraitScreen = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
         Box(Modifier.fillMaxSize().clipToBounds()) {
             AndroidView(
                 factory = createVideoLayout,
@@ -158,7 +174,7 @@ fun PlayerOverlay(
             inPip -> {}
             full -> Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - shrink.value * 5f).coerceIn(0f, 1f) }) {
                 if (st.audioOnly) {
-                    AudioPlayer(st, onMinimise)
+                    AudioPlayer(st, onMinimise, onPull, onPullEnd)
                 } else {
                     VideoOverlay(
                         st = st,
@@ -166,10 +182,8 @@ fun PlayerOverlay(
                         onRotate = onRotate,
                         onPip = onPip,
                         onPickSubtitle = onPickSubtitle,
-                        onPull = { fraction -> scope.launch { shrink.snapTo(fraction.coerceIn(0f, 1f)) } },
-                        onPullEnd = { commit ->
-                            if (commit) onMinimise() else scope.launch { shrink.animateTo(0f, tween(180)) }
-                        },
+                        onPull = onPull,
+                        onPullEnd = onPullEnd,
                     )
                 }
                 val error = st.error

@@ -19,7 +19,7 @@ build() { (cd "$PHONE" && ./gradlew.bat "${1:-:app:assembleDebug}" --console=pla
 install() { local v="${1:-debug}" abi="${2:-x86_64}"; a install -r "$(ls "$PHONE"/app/build/outputs/apk/$v/*$abi*.apk | head -1)" 2>&1 | tail -1; }
 launch() { sh_ am start -n "$PKG/app.pieplayer.phone.ui.MainActivity" >/dev/null; }
 stopapp() { sh_ am force-stop "$PKG"; }
-openfile() { sh_ am start -a android.intent.action.VIEW -d "file://$1" -t "${2:-video/*}" -n "$PKG/app.pieplayer.phone.ui.MainActivity" >/dev/null; }
+openfile() { local u; u=$(printf '%s' "$1" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g'); a shell "am start -a android.intent.action.VIEW -d 'file://$u' -t '${2:-video/*}' -n $PKG/app.pieplayer.phone.ui.MainActivity" >/dev/null; }
 grant() { for p in READ_MEDIA_VIDEO READ_MEDIA_AUDIO POST_NOTIFICATIONS READ_EXTERNAL_STORAGE; do sh_ pm grant "$PKG" android.permission.$p 2>/dev/null; done; }
 shot()  { mkdir -p "$SHOTS"; a exec-out screencap -p > "$SHOTS/$1.png"; echo "$SHOTS/$1.png"; }
 peek()  { mkdir -p "$SHOTS/small"; local n="${1:-peek}"; a exec-out screencap -p > "$SHOTS/small/$n-full.png"; ffmpeg -v error -y -i "$SHOTS/small/$n-full.png" -vf "scale='if(gt(iw,ih),900,-2)':'if(gt(iw,ih),-2,900)'" "$SHOTS/small/$n.png"; rm -f "$SHOTS/small/$n-full.png"; echo "$SHOTS/small/$n.png"; }
@@ -46,3 +46,8 @@ tapx()  { local p; p=$(ui | awk -v want="$1" '{ l=$0; sub(/^[0-9,]+  \[[0-9x]+\]
 # In the full-screen player: open the options sheet. The controls hide themselves after a few seconds,
 # so this never relies on them still being there a moment later.
 gear()  { local s w h; s=$(cur); w=${s%x*}; h=${s#*x}; if ui Settings | grep -q .; then tap $(( w / 2 )) $(( h * 28 / 100 )); sleep 0.5; fi; tap $(( w / 2 )) $(( h * 28 / 100 )); sleep 0.5; tap $(( w - 74 )) 74; sleep 0.6; ui "Playback speed" | grep -q . || echo "sheet did not open"; }
+# ---- Two-finger gestures (see touch/Touch.java) ----
+touchjar() { a push "$TOOLS/touch/pp-touch.jar" /data/local/tmp/pp-touch.jar >/dev/null && echo "touch tool on device"; }
+two()   { sh_ "CLASSPATH=/data/local/tmp/pp-touch.jar app_process / Touch two $*"; }   # ax ay bx by  ax2 ay2 bx2 by2  moveMs holdMs
+# pinch <out|in> cx cy [near far moveMs holdMs]: two fingers on a diagonal through (cx,cy), spreading or closing.
+pinch() { local d=$1 cx=$2 cy=$3 n=${4:-60} f=${5:-320} m=${6:-500} h=${7:-300} s e; if [ "$d" = out ]; then s=$n; e=$f; else s=$f; e=$n; fi; two $((cx-s)) $((cy-s)) $((cx+s)) $((cy+s)) $((cx-e)) $((cy-e)) $((cx+e)) $((cy+e)) $m $h; }
