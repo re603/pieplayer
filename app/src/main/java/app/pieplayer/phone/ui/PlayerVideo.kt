@@ -121,7 +121,7 @@ fun VideoOverlay(
     }
     LaunchedEffect(st.entry?.key) { sheet = null }
     LaunchedEffect(st.loadId) {
-        if (sheet == null) controlsVisible = true
+        if (sheet == null && !st.looped) controlsVisible = true
         if (st.resumedFromMs > 0 && resumeNoticeShownFor != st.loadId) {
             resumeNoticeShownFor = st.loadId
             resumeNotice = st.resumedFromMs

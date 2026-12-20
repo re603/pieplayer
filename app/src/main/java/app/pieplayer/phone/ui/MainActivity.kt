@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
 
         if (orientationLoadId != st.loadId) {
             orientationLoadId = st.loadId
-            userOrientation = null
+            if (!st.looped) userOrientation = null
         }
         if (fullVideo != wasFullVideo) {
             wasFullVideo = fullVideo

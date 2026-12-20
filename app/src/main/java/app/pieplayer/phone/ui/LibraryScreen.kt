@@ -260,7 +260,7 @@ private fun TopBar(onBack: (() -> Unit)?, onSearch: () -> Unit, sortKey: SortKey
         } else {
             Spacer(Modifier.width(16.dp))
             Box(
-                Modifier.size(width = 30.dp, height = 22.dp).clip(RoundedCornerShape(7.dp)).background(PieOrange),
+                Modifier.size(width = 30.dp, height = 22.dp).clip(RoundedCornerShape(7.dp)).background(LogoOrange),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(

@@ -7,9 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-/** PiePlayer's own accent. It sits where a video site would use its brand colour: progress lines, ticks, the logo. */
-val PieOrange = Color(0xFFE8590C)
-val PieOrangeBright = Color(0xFFFF6A1F)
+/** The accent: progress lines, the seek dot, highlighted words. */
+val PieRed = Color(0xFFFF0000)
+
+/** The colour of the logo, which has not moved to red yet. */
+val LogoOrange = Color(0xFFE8590C)
 
 /** Fixed colours of the player, which is always dark whatever the phone's theme. */
 object PlayerColors {
@@ -17,11 +19,11 @@ object PlayerColors {
     val sheetChip = Color(0xFF3A3A3A)
     val text = Color(0xFFF1F1F1)
     val textDim = Color(0xFFAAAAAA)
-    val accent = PieOrangeBright
+    val accent = PieRed
 }
 
 private val LightColors = lightColorScheme(
-    primary = PieOrange,
+    primary = PieRed,
     onPrimary = Color.White,
     secondary = Color(0xFF0F0F0F),
     onSecondary = Color.White,
@@ -45,7 +47,7 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = PieOrangeBright,
+    primary = PieRed,
     onPrimary = Color.White,
     secondary = Color(0xFFF1F1F1),
     onSecondary = Color(0xFF0F0F0F),
