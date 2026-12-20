@@ -1,6 +1,6 @@
 # PiePlayer: YouTube, but for your own files
 
-PiePlayer is an Android player for the videos and music that are already on your phone. It looks and works like the YouTube app: the same gestures, the same player, the same small player in the corner. If you know YouTube, you already know PiePlayer. It never uses the internet.
+PiePlayer is an Android player for the videos and music that are already on your phone. It looks and works like YouTube: the same gestures, the same player, the same small player in the corner. If you know YouTube, you already know PiePlayer. It never uses the internet.
 
 <p align="center">
   <img src="screenshots/home.webp" width="24%" alt="Home screen with a Continue watching row and the folders of videos">
