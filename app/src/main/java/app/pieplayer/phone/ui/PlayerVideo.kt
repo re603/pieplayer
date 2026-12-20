@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,7 +85,8 @@ private val Shade = Color.Black.copy(alpha = 0.5f)
 /**
  * Everything drawn over a full-screen video: the touch gestures, the controls and the menus.
  *
- * Gestures: tap shows or hides the controls; double tap at a side skips 10 seconds; holding a finger
+ * Gestures: tap shows or hides the controls; double tap on the left or right third skips 10 seconds and
+ * in the middle third pauses or resumes without showing anything; holding a finger
  * down plays at 2x; pinching out fills the screen and pinching in goes back;
  * swiping down shrinks the video into the small player.
  */
@@ -104,6 +106,7 @@ fun VideoOverlay(
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     var interaction by remember { mutableIntStateOf(0) }
     var skipFlash by remember { mutableStateOf<SkipFlash?>(null) }
+    var quietPause by remember { mutableStateOf(false) }           // paused by double tap in the middle
     var resumeNotice by remember { mutableStateOf(0L) }
     var message by remember { mutableStateOf<String?>(null) }
     var holdSpeed by remember { mutableStateOf<Float?>(null) }     // the speed to go back to after holding for 2x
@@ -115,9 +118,11 @@ fun VideoOverlay(
             controlsVisible = false
         }
     }
-    // A paused video always shows its controls, so it is obvious why nothing is moving.
+    // A paused video shows its controls, so it is obvious why nothing is moving. The exception is a pause
+    // by double tap in the middle: that one leaves the picture clean until the screen is tapped.
     LaunchedEffect(st.playing, sheet) {
-        if (!st.playing && sheet == null) controlsVisible = true
+        if (st.playing) quietPause = false
+        else if (sheet == null && !quietPause) controlsVisible = true
     }
     LaunchedEffect(st.entry?.key) { sheet = null }
     LaunchedEffect(st.loadId) {
@@ -197,9 +202,13 @@ fun VideoOverlay(
                             } else {
                                 val w = size.width
                                 when {
-                                    offset.x < w * 0.38f -> skip(-1)
-                                    offset.x > w * 0.62f -> skip(1)
-                                    else -> PlayerEngine.togglePlay()
+                                    offset.x < w / 3f -> skip(-1)
+                                    offset.x > w * 2f / 3f -> skip(1)
+                                    else -> {
+                                        // Middle: pause or resume, with nothing appearing on the picture.
+                                        if (PlayerEngine.state.value.playing) quietPause = true
+                                        PlayerEngine.togglePlay()
+                                    }
                                 }
                             }
                         },
@@ -263,22 +272,22 @@ fun VideoOverlay(
                 }
         )
 
-        // ---- double-tap feedback: a soft half circle on the side that was tapped
+        // ---- double-tap feedback: arrows and the seconds on the side that was tapped. Nothing covers the
+        // picture; a faint dark glow right behind the words keeps them readable on a bright scene.
         skipFlash?.let { flash ->
             val back = flash.direction < 0
             Box(
                 Modifier
                     .align(if (back) Alignment.CenterStart else Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.4f)
-                    .clip(
-                        if (back) RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-                        else RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-                    )
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .fillMaxWidth(1f / 3f),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier
+                        .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
+                        .padding(horizontal = 36.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Icon(
                         if (back) Icons.Rounded.FastRewind else Icons.Rounded.FastForward,
                         contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp),
