@@ -84,7 +84,7 @@ private val Shade = Color.Black.copy(alpha = 0.5f)
  * Everything drawn over a full-screen video: the touch gestures, the controls and the menus.
  *
  * Gestures: tap shows or hides the controls; double tap at a side skips 10 seconds; holding a finger
- * down plays at 2x; pinching out fills the screen and pinching in goes back; swiping sideways seeks;
+ * down plays at 2x; pinching out fills the screen and pinching in goes back;
  * swiping down shrinks the video into the small player.
  */
 @Composable
@@ -107,7 +107,6 @@ fun VideoOverlay(
     var message by remember { mutableStateOf<String?>(null) }
     var holdSpeed by remember { mutableStateOf<Float?>(null) }     // the speed to go back to after holding for 2x
     var scrubMs by remember { mutableStateOf<Long?>(null) }        // while a finger drags along the seek bar
-    var swipeSeek by remember { mutableStateOf<Pair<Long, Long>?>(null) }   // target, start (sideways swipe)
 
     LaunchedEffect(controlsVisible, st.playing, interaction, sheet, scrubMs) {
         if (controlsVisible && st.playing && sheet == null && scrubMs == null) {
@@ -214,11 +213,9 @@ fun VideoOverlay(
                         // Leave the screen edges to Android's own gestures.
                         val atEdge = down.position.y < 40.dp.toPx() || down.position.y > size.height - 32.dp.toPx() ||
                             down.position.x < edge || down.position.x > size.width - edge
-                        var mode = if (atEdge) -1 else 0     // 0 undecided, 1 sideways seek, 2 pull down, 3 pinch, -1 ignore
+                        var mode = if (atEdge) -1 else 0     // 0 undecided, 2 pull down, 3 pinch, -1 ignore
                         var total = Offset.Zero
                         var zoom = 1f
-                        var startPosition = 0L
-                        var seekTarget = -1L
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
@@ -227,44 +224,28 @@ fun VideoOverlay(
                             if (holdSpeed != null && mode == 0) mode = -1
                             if (pressed.size >= 2) {
                                 if (mode == 2) onPullEnd(false)
-                                if (mode == 1) swipeSeek = null
                                 mode = 3
                                 zoom *= event.calculateZoom()
                                 event.changes.forEach { it.consume() }
-                            } else if (mode == 0 || mode == 1 || mode == 2) {
+                            } else if (mode == 0 || mode == 2) {
                                 val change = pressed.first()
                                 total += change.positionChange()
                                 if (mode == 0 && total.getDistance() > slop) {
-                                    if (abs(total.x) > abs(total.y)) {
-                                        mode = 1
-                                        startPosition = PlayerEngine.position.value
-                                    } else if (total.y > 0) {
+                                    // Only a mostly-downward drag does something; sideways and upward drags are ignored.
+                                    if (total.y > 0 && abs(total.y) >= abs(total.x)) {
                                         mode = 2
                                         controlsVisible = false
                                     } else {
                                         mode = -1
                                     }
                                 }
-                                when (mode) {
-                                    1 -> {
-                                        val duration = PlayerEngine.state.value.durationMs
-                                        val delta = (total.x / size.width * 120_000f).toLong()
-                                        seekTarget = (startPosition + delta).coerceIn(0, duration.coerceAtLeast(0))
-                                        swipeSeek = seekTarget to startPosition
-                                        change.consume()
-                                    }
-                                    2 -> {
-                                        onPull((total.y / (size.height * 0.8f)).coerceIn(0f, 1f))
-                                        change.consume()
-                                    }
+                                if (mode == 2) {
+                                    onPull((total.y / (size.height * 0.8f)).coerceIn(0f, 1f))
+                                    change.consume()
                                 }
                             }
                         }
                         when (mode) {
-                            1 -> {
-                                if (seekTarget >= 0) PlayerEngine.seekTo(seekTarget)
-                                swipeSeek = null
-                            }
                             2 -> onPullEnd(total.y > size.height * 0.13f)
                             3 -> {
                                 val current = PlayerEngine.state.value.scale
@@ -340,14 +321,6 @@ fun VideoOverlay(
                 formatTime(scrubMs ?: 0), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                 modifier = pill.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            swipeSeek != null -> swipeSeek?.let { (target, start) ->
-                val diff = target - start
-                Text(
-                    "${formatTime(target)}  (${if (diff >= 0) "+" else "−"}${formatTime(abs(diff))})",
-                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                    modifier = pill.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
             message != null -> Text(
                 message ?: "", color = Color.White, fontSize = 14.sp,
                 modifier = pill.padding(horizontal = 16.dp, vertical = 8.dp),
