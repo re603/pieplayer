@@ -84,6 +84,7 @@ data class PlayerState(
 object PlayerEngine {
     private const val TAG = "PieEngine"
     private const val USE_TEXTURE_VIEW = false
+    private const val FILE_CACHING_MS = 300
     const val ACTION_CLOSE = "app.pieplayer.phone.CLOSE"
     private const val LONG_AUDIO_MS = 10 * 60 * 1000L
 
@@ -380,6 +381,10 @@ object PlayerEngine {
         }
         if (resumeAt > 0) media.addOption(":start-time=" + String.format(Locale.US, "%.3f", resumeAt / 1000.0))
         if (startPaused) media.addOption(":start-paused")
+        // How far ahead the engine reads a file. Its Android wrapper would set 1.5 s, and on every speed
+        // change (also holding for 2x) all sound read ahead is thrown away: about a second of silence.
+        // With 0.3 s, the engine's usual value for local files, that gap is about a quarter of a second.
+        media.addOption(":file-caching=$FILE_CACHING_MS")
         // Loop: the playback library repeats the file itself, which has no black blink between rounds.
         // A file opened through another app's link cannot be rewound that way; it is reloaded each round instead.
         mediaRepeats = Prefs.loop.value && mediaFd == null
