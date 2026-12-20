@@ -203,7 +203,7 @@ private fun AudioDetails(st: PlayerState) {
                     st.playing -> Icons.Rounded.Pause
                     else -> Icons.Rounded.PlayArrow
                 },
-                contentDescription = if (st.playing) "Pause" else "Play",
+                contentDescription = if (st.ended) "Replay" else if (st.playing) "Pause" else "Play",
                 tint = Color.Black,
                 modifier = Modifier.size(40.dp),
             )

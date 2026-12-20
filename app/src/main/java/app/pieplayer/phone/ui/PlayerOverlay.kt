@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,17 +79,12 @@ fun PlayerOverlay(
     onMinimise: () -> Unit,
     onBack: () -> Unit,
     onExpand: () -> Unit,
-    onVideoEnded: () -> Unit,
     onRotate: () -> Unit,
     onPip: () -> Unit,
     onPickSubtitle: () -> Unit,
 ) {
     val st by PlayerEngine.state.collectAsState()
     if (st.entry == null) return
-
-    LaunchedEffect(st.ended, st.audioOnly) {
-        if (st.ended && !st.audioOnly) onVideoEnded()
-    }
 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -266,8 +262,12 @@ private fun MiniPlayer(st: PlayerState, onExpand: () -> Unit, onDrag: (Float) ->
         } else {
             IconButton(onClick = { PlayerEngine.togglePlay() }, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(
-                    if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (st.playing) "Pause" else "Play",
+                    when {
+                        st.ended -> Icons.Rounded.Replay
+                        st.playing -> Icons.Rounded.Pause
+                        else -> Icons.Rounded.PlayArrow
+                    },
+                    contentDescription = if (st.ended) "Replay" else if (st.playing) "Pause" else "Play",
                     tint = Color.White,
                     modifier = Modifier.size(28.dp),
                 )

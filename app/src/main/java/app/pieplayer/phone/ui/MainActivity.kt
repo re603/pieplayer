@@ -137,7 +137,6 @@ class MainActivity : ComponentActivity() {
                             onMinimise = ::minimise,
                             onBack = ::backFromFull,
                             onExpand = { setFull(true) },
-                            onVideoEnded = ::videoEnded,
                             onRotate = ::toggleOrientation,
                             onPip = ::enterPip,
                             onPickSubtitle = {
@@ -295,10 +294,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A video with nothing after it closes when it finishes. */
-    private fun videoEnded() {
-        if (openedFromOutside && playerFull.value) backFromFull() else PlayerEngine.stop()
-    }
-
     private fun applyWindow() {
         val st = PlayerEngine.state.value
         val entry = st.entry

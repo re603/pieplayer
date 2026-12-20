@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Audiotrack
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -65,13 +65,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pieplayer.phone.data.Prefs
-import app.pieplayer.phone.playback.LoopMode
 import app.pieplayer.phone.playback.PlayerEngine
 import app.pieplayer.phone.playback.PlayerState
 import app.pieplayer.phone.playback.ScaleMode
 import kotlin.math.roundToInt
 
-enum class SheetPage { MAIN, SPEED, SUBTITLES, AUDIO, SIZE, LOOP }
+enum class SheetPage { MAIN, SPEED, SUBTITLES, AUDIO, SIZE }
 
 private val SPEED_CHIPS = listOf(0.5f, 1f, 1.25f, 1.5f, 2f, 3f)
 
@@ -104,6 +103,8 @@ fun PlayerSheet(
     onPickSubtitle: () -> Unit,
 ) {
     val backgroundPlay by Prefs.backgroundPlay.collectAsState()
+    val autoplay by Prefs.autoplay.collectAsState()
+    val loop by Prefs.loop.collectAsState()
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -140,9 +141,12 @@ fun PlayerSheet(
                     }
                     val audio = st.audioTracks.firstOrNull { it.id == st.audioTrack }?.name ?: ""
                     OptionRow(Icons.Outlined.Audiotrack, "Audio track", audio) { onPage(SheetPage.AUDIO) }
-                    OptionRow(
-                        if (st.loop == LoopMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, "Loop", st.loop.label,
-                    ) { onPage(SheetPage.LOOP) }
+                    OptionRow(Icons.AutoMirrored.Outlined.PlaylistPlay, "Autoplay", if (autoplay) "On" else "Off", chevron = false) {
+                        PlayerEngine.setAutoplay(!autoplay)
+                    }
+                    OptionRow(Icons.Outlined.Repeat, "Loop", if (loop) "On" else "Off", chevron = false) {
+                        PlayerEngine.setLoop(!loop)
+                    }
                     if (!st.audioOnly) {
                         OptionRow(Icons.Outlined.AspectRatio, "Picture size", st.scale.label) { onPage(SheetPage.SIZE) }
                         OptionRow(Icons.Outlined.Lock, "Lock screen", null, chevron = false, onClick = onLock)
@@ -169,13 +173,6 @@ fun PlayerSheet(
                         ChoiceRow(track.name, track.id == st.audioTrack) { PlayerEngine.setAudioTrack(track.id) }
                     }
                     if (!st.audioOnly) StepperRow("Audio timing", st.audioDelayMs) { PlayerEngine.setAudioDelay(it) }
-                }
-                SheetPage.LOOP -> {
-                    PageTitle("Loop") { onPage(SheetPage.MAIN) }
-                    val thing = if (st.audioOnly) "song" else "video"
-                    ChoiceRow("Off", st.loop == LoopMode.OFF) { PlayerEngine.setLoop(LoopMode.OFF) }
-                    ChoiceRow("One (this $thing again and again)", st.loop == LoopMode.ONE) { PlayerEngine.setLoop(LoopMode.ONE) }
-                    ChoiceRow("All (after the last one, start from the first)", st.loop == LoopMode.ALL) { PlayerEngine.setLoop(LoopMode.ALL) }
                 }
                 SheetPage.SIZE -> {
                     PageTitle("Picture size") { onPage(SheetPage.MAIN) }

@@ -49,9 +49,6 @@ data class TrackInfo(val id: Int, val name: String)
 
 enum class ScaleMode(val label: String) { FIT("Fit"), FILL("Fill"), STRETCH("Stretch") }
 
-/** What happens when a file ends: go on as usual, play the same file again, or start the list again after its last file. */
-enum class LoopMode(val label: String) { OFF("Off"), ONE("One"), ALL("All") }
-
 data class PlayerState(
     val entry: MediaEntry? = null,
     val playing: Boolean = false,
@@ -68,7 +65,6 @@ data class PlayerState(
     val subDelayMs: Long = 0,
     val audioDelayMs: Long = 0,
     val scale: ScaleMode = ScaleMode.FIT,
-    val loop: LoopMode = LoopMode.OFF,
     /** True when this is the same file starting again because of the loop option. */
     val looped: Boolean = false,
     val hasNext: Boolean = false,
@@ -345,7 +341,7 @@ object PlayerEngine {
             // as loading and start it the moment the engine is available.
             _state.value = PlayerState(
                 entry = entry, playing = !startPaused, buffering = true, audioOnly = entry.isAudio,
-                durationMs = entry.durationMs, speed = old.speed, scale = old.scale, loop = old.loop,
+                durationMs = entry.durationMs, speed = old.speed, scale = old.scale,
                 hasNext = hasNext(), hasPrevious = index > 0, loadId = old.loadId + 1,
                 preparing = true,
             )
@@ -378,16 +374,16 @@ object PlayerEngine {
             Log.w(TAG, "cannot open ${entry.name}", e)
             _state.value = PlayerState(
                 entry = entry, audioOnly = entry.isAudio, error = OPEN_ERROR_TEXT, loadId = old.loadId + 1,
-                loop = old.loop, hasNext = hasNext(), hasPrevious = index > 0,
+                hasNext = hasNext(), hasPrevious = index > 0,
             )
             updateSession()
             return
         }
         if (resumeAt > 0) media.addOption(":start-time=" + String.format(Locale.US, "%.3f", resumeAt / 1000.0))
         if (startPaused) media.addOption(":start-paused")
-        // "Loop one": the playback library repeats the file itself, which has no black blink between rounds.
+        // Loop: the playback library repeats the file itself, which has no black blink between rounds.
         // A file opened through another app's link cannot be rewound that way; it is reloaded each round instead.
-        mediaRepeats = old.loop == LoopMode.ONE && mediaFd == null
+        mediaRepeats = Prefs.loop.value && mediaFd == null
         if (mediaRepeats) media.addOption(":input-repeat=65535")
         p.media = media
         media.release()
@@ -405,7 +401,6 @@ object PlayerEngine {
             speed = old.speed,
             scale = old.scale,
             hasNext = hasNext(),
-            loop = old.loop,
             looped = repeat,
             // The same file again: its picture shape is already known, so the screen does not have to settle anew.
             videoWidth = if (repeat) old.videoWidth else 0,
@@ -542,14 +537,11 @@ object PlayerEngine {
             return
         }
         saveProgress(finished = true)
-        if (st.loop == LoopMode.ONE) {
+        if (Prefs.loop.value) {
             load(startOver = true, repeat = true)
-        } else if (index < playlist.lastIndex) {
+        } else if (Prefs.autoplay.value && index < playlist.lastIndex) {
             index++
             load()
-        } else if (st.loop == LoopMode.ALL) {
-            index = 0
-            load(startOver = true, repeat = playlist.size == 1)
         } else {
             _position.value = st.durationMs
             _state.update { it.copy(playing = false, buffering = false, ended = true) }
@@ -677,25 +669,22 @@ object PlayerEngine {
     fun next() {
         if (!hasNext()) return
         saveProgress()
-        index = if (index < playlist.lastIndex) index + 1 else 0
+        index++
         load()
     }
 
-    /** With "loop all" on, the last file of a list is followed by the first. */
-    private fun hasNext(): Boolean =
-        index < playlist.lastIndex || (_state.value.loop == LoopMode.ALL && playlist.size > 1)
+    private fun hasNext(): Boolean = index < playlist.lastIndex
 
-    fun setLoop(mode: LoopMode) {
+    fun setAutoplay(on: Boolean) = Prefs.setAutoplay(on)
+
+    fun setLoop(on: Boolean) {
+        if (Prefs.loop.value == on) return
+        Prefs.setLoop(on)
         val st = _state.value
-        if (st.loop == mode) return
-        _state.update { it.copy(loop = mode) }
-        _state.update { it.copy(hasNext = hasNext()) }
-        if (mediaRepeats && st.entry != null && st.error == null) {
+        if (!on && mediaRepeats && st.entry != null && st.error == null && !st.ended) {
             // The file was set to repeat by itself: load it again at the same spot without that.
             saveProgress()
             load(startAtMs = _position.value, startPaused = !st.playing, repeat = true)
-        } else {
-            updateSession()
         }
     }
 

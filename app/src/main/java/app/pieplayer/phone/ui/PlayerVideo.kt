@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -454,9 +455,13 @@ private fun VideoControls(
                     colors = white,
                 ) {
                     Icon(
-                        if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (st.playing) "Pause" else "Play",
-                        modifier = Modifier.size(42.dp),
+                        when {
+                            st.ended -> Icons.Rounded.Replay
+                            st.playing -> Icons.Rounded.Pause
+                            else -> Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = if (st.ended) "Replay" else if (st.playing) "Pause" else "Play",
+                        modifier = Modifier.size(if (st.ended) 36.dp else 42.dp),
                     )
                 }
                 IconButton(

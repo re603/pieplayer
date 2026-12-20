@@ -12,6 +12,12 @@ object Prefs {
     val sortAscending = MutableStateFlow(true)
     val backgroundPlay = MutableStateFlow(false)
 
+    /** When a file ends, go on to the next one in its list. */
+    val autoplay = MutableStateFlow(true)
+
+    /** Play the same file again and again. Wins over [autoplay]. */
+    val loop = MutableStateFlow(false)
+
     /** Subtitle text size step: 0 small, 1 normal, 2 large, 3 extra large. */
     val subtitleSize = MutableStateFlow(1)
 
@@ -20,6 +26,8 @@ object Prefs {
         sortKey.value = runCatching { SortKey.valueOf(sp.getString("sortKey", "NAME")!!) }.getOrDefault(SortKey.NAME)
         sortAscending.value = sp.getBoolean("sortAsc", true)
         backgroundPlay.value = sp.getBoolean("backgroundPlay", false)
+        autoplay.value = sp.getBoolean("autoplay", true)
+        loop.value = sp.getBoolean("loop", false)
         subtitleSize.value = sp.getInt("subtitleSize", 1).coerceIn(0, 3)
     }
 
@@ -32,6 +40,16 @@ object Prefs {
     fun setBackgroundPlay(on: Boolean) {
         backgroundPlay.value = on
         sp.edit().putBoolean("backgroundPlay", on).apply()
+    }
+
+    fun setAutoplay(on: Boolean) {
+        autoplay.value = on
+        sp.edit().putBoolean("autoplay", on).apply()
+    }
+
+    fun setLoop(on: Boolean) {
+        loop.value = on
+        sp.edit().putBoolean("loop", on).apply()
     }
 
     /** Version of the playback engine's font index that has been prepared on this phone (0 = not yet). */
