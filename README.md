@@ -3,10 +3,7 @@
 PiePlayer is an Android player for the videos and music that are already on your phone. It looks and works like YouTube: the same gestures, the same player, the same small player in the corner. If you know YouTube, you already know PiePlayer. It never uses the internet.
 
 <p align="center">
-  <img src="screenshots/home.webp" width="24%" alt="Home screen with a Continue watching row and the folders of videos">
-  <img src="screenshots/mini-player.webp" width="24%" alt="A video playing in the small player while browsing a folder">
-  <img src="screenshots/vertical-video.webp" width="24%" alt="An upright video playing full screen with the player controls">
-  <img src="screenshots/music.webp" width="24%" alt="The music player">
+  <img src="screenshots/home-wide.webp" width="92%" alt="Home screen with a Continue watching row of videos">
 </p>
 
 ## The idea
@@ -33,7 +30,11 @@ The gestures are the ones you know from YouTube:
 
 <p align="center">
   <img src="screenshots/skip.webp" width="46%" alt="Double-tapping the right side skips 10 seconds forward">
-  <img src="screenshots/options.webp" width="46%" alt="The options sheet with speed, subtitles, audio track, autoplay and loop">
+  <img src="screenshots/rewind.webp" width="46%" alt="Double-tapping the left side goes 10 seconds back">
+</p>
+<p align="center">
+  <img src="screenshots/hold.webp" width="46%" alt="Holding a finger down plays at 2x speed">
+  <img src="screenshots/mini-player-wide.webp" width="46%" alt="A video playing in the small player while browsing a folder">
 </p>
 
 The gear button opens the options: playback speed, subtitles, audio language, picture size, screen lock, background play and a floating window (picture-in-picture). Autoplay moves on to the next video when one ends, and Loop repeats the current one. Both are simple on and off switches, and PiePlayer remembers them.
@@ -45,6 +46,16 @@ Music keeps playing when the screen is off or when you leave the app, with contr
 And when you come back to a file later, it continues from where you stopped.
 
 The common formats all work, including MP4, MKV, AVI, WebM, MOV, MP3, FLAC and Opus.
+
+Everything works the same with the phone held upright.
+
+<p align="center">
+  <img src="screenshots/home.webp" width="19%" alt="Home screen with a Continue watching row and the folders of videos">
+  <img src="screenshots/mini-player.webp" width="19%" alt="A video playing in the small player while browsing a folder">
+  <img src="screenshots/vertical-video.webp" width="19%" alt="An upright video playing full screen with the player controls">
+  <img src="screenshots/options.webp" width="19%" alt="The options menu with speed, subtitles, audio track, autoplay and loop">
+  <img src="screenshots/music.webp" width="19%" alt="The music player">
+</p>
 
 ## Install
 
