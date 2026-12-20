@@ -45,7 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -77,9 +76,6 @@ import kotlin.math.abs
 /** Which side was double-tapped, how many seconds were skipped in this run of taps, and a counter to restart the timer. */
 private data class SkipFlash(val direction: Int, val seconds: Int, val counter: Int)
 
-/** The file load for which the "Resumed from" notice was already shown. */
-private var resumeNoticeShownFor = -1
-
 private val Shade = Color.Black.copy(alpha = 0.5f)
 
 /**
@@ -107,7 +103,6 @@ fun VideoOverlay(
     var interaction by remember { mutableIntStateOf(0) }
     var skipFlash by remember { mutableStateOf<SkipFlash?>(null) }
     var quietPause by remember { mutableStateOf(false) }           // paused by double tap in the middle
-    var resumeNotice by remember { mutableStateOf(0L) }
     var message by remember { mutableStateOf<String?>(null) }
     var holdSpeed by remember { mutableStateOf<Float?>(null) }     // the speed to go back to after holding for 2x
     var scrubMs by remember { mutableStateOf<Long?>(null) }        // while a finger drags along the seek bar
@@ -127,12 +122,6 @@ fun VideoOverlay(
     LaunchedEffect(st.entry?.key) { sheet = null }
     LaunchedEffect(st.loadId) {
         if (sheet == null && !st.looped) controlsVisible = true
-        if (st.resumedFromMs > 0 && resumeNoticeShownFor != st.loadId) {
-            resumeNoticeShownFor = st.loadId
-            resumeNotice = st.resumedFromMs
-            delay(5000)
-            resumeNotice = 0
-        }
     }
     LaunchedEffect(skipFlash) {
         if (skipFlash != null) {
@@ -335,16 +324,6 @@ fun VideoOverlay(
                 message ?: "", color = Color.White, fontSize = 14.sp,
                 modifier = pill.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            resumeNotice > 0 && !locked && sheet == null -> Row(
-                pill.padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Resumed from ${formatTime(resumeNotice)}", color = Color.White, fontSize = 14.sp)
-                TextButton(onClick = {
-                    resumeNotice = 0
-                    PlayerEngine.seekTo(0)
-                }) { Text("Start over", color = PlayerColors.accent) }
-            }
         }
 
         // ---- lock: touches do nothing until the pill is tapped

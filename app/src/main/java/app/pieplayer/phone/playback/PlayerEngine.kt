@@ -71,7 +71,6 @@ data class PlayerState(
     val hasPrevious: Boolean = false,
     val ended: Boolean = false,
     val error: String? = null,
-    val resumedFromMs: Long = 0,
     val art: Bitmap? = null,
     val loadId: Int = 0,
     /** True only while the engine does its one-time setup right after the app was installed. */
@@ -406,7 +405,6 @@ object PlayerEngine {
             videoWidth = if (repeat) old.videoWidth else 0,
             videoHeight = if (repeat) old.videoHeight else 0,
             hasPrevious = index > 0,
-            resumedFromMs = if (startAtMs == null) resumeAt else 0,
             loadId = loadId,
         )
         requestFocus()
