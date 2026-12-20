@@ -10,9 +10,6 @@ import androidx.compose.ui.graphics.Color
 /** The accent: progress lines, the seek dot, highlighted words. */
 val PieRed = Color(0xFFFF0000)
 
-/** The colour of the logo, which has not moved to red yet. */
-val LogoOrange = Color(0xFFE8590C)
-
 /** Fixed colours of the player, which is always dark whatever the phone's theme. */
 object PlayerColors {
     val sheet = Color(0xFF212121)
