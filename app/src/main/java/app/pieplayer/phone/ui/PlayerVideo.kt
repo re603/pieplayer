@@ -10,7 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +62,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +74,10 @@ import app.pieplayer.phone.data.formatTime
 import app.pieplayer.phone.playback.PlayerEngine
 import app.pieplayer.phone.playback.PlayerState
 import app.pieplayer.phone.playback.ScaleMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** Which side was double-tapped, how many seconds were skipped in this run of taps, and a counter to restart the timer. */
@@ -164,46 +169,89 @@ fun VideoOverlay(
             Modifier
                 .fillMaxSize()
                 .pointerInput(locked) {
-                    detectTapGestures(
-                        onPress = {
-                            tryAwaitRelease()
-                            holdSpeed?.let { PlayerEngine.setSpeed(it) }
-                            holdSpeed = null
-                        },
-                        onLongPress = {
-                            val now = PlayerEngine.state.value
-                            if (!locked && now.playing && holdSpeed == null) {
-                                holdSpeed = now.speed
-                                PlayerEngine.setSpeed(2f)
-                                controlsVisible = false
+                    // Taps are read by hand, not with the ready-made detector: that one holds every tap
+                    // back to see whether a second follows, so "keep tapping to skip further" gave one
+                    // skip for every two quick taps, and a slower tap counted a third of a second late.
+                    // Here a tap that continues a skip counts the moment the finger lifts.
+                    val doubleTapMs = viewConfiguration.doubleTapTimeoutMillis
+                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    var lastTapUp = 0L          // when a tap that may still become a double tap was lifted
+                    var single: Job? = null     // the waiting "it was only one tap" action
+                    coroutineScope {
+                        val scope = this
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            val second = lastTapUp != 0L && down.uptimeMillis - lastTapUp <= doubleTapMs
+                            if (second) single?.cancel()
+                            var up: PointerInputChange? = null
+                            val held = try {
+                                withTimeout(longPressMs) { up = waitForUpOrCancellation() }
+                                false
+                            } catch (_: PointerEventTimeoutCancellationException) {
+                                true
                             }
-                        },
-                        onTap = { offset ->
+                            if (held) {
+                                // Hold: 2x for as long as the finger stays down.
+                                lastTapUp = 0L
+                                val now = PlayerEngine.state.value
+                                if (!locked && now.playing && holdSpeed == null) {
+                                    holdSpeed = now.speed
+                                    PlayerEngine.setSpeed(2f)
+                                    controlsVisible = false
+                                }
+                                do {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                                holdSpeed?.let { PlayerEngine.setSpeed(it) }
+                                holdSpeed = null
+                                return@awaitEachGesture
+                            }
+                            val lifted = up
+                            if (lifted == null) {       // became a drag or a pinch
+                                lastTapUp = 0L
+                                return@awaitEachGesture
+                            }
+                            lifted.consume()
+                            val w = size.width
+                            val x = lifted.position.x
+                            val side = if (x < w / 2f) -1 else 1
                             val flash = skipFlash
-                            val side = if (offset.x < size.width / 2f) -1 else 1
                             when {
-                                locked -> unlockHint++
-                                flash != null && flash.direction == side -> skip(side)   // keep tapping to skip further
-                                else -> controlsVisible = !controlsVisible
-                            }
-                        },
-                        onDoubleTap = { offset ->
-                            if (locked) {
-                                unlockHint++
-                            } else {
-                                val w = size.width
-                                when {
-                                    offset.x < w / 3f -> skip(-1)
-                                    offset.x > w * 2f / 3f -> skip(1)
-                                    else -> {
-                                        // Middle: pause or resume, with nothing appearing on the picture.
-                                        if (PlayerEngine.state.value.playing) quietPause = true
-                                        PlayerEngine.togglePlay()
+                                locked -> {
+                                    lastTapUp = 0L
+                                    unlockHint++
+                                }
+                                // Keep tapping to skip further: every tap counts, at once.
+                                flash != null && flash.direction == side -> {
+                                    lastTapUp = 0L
+                                    single?.cancel()
+                                    skip(side)
+                                }
+                                second -> {
+                                    lastTapUp = 0L
+                                    when {
+                                        x < w / 3f -> skip(-1)
+                                        x > w * 2f / 3f -> skip(1)
+                                        else -> {
+                                            // Middle: pause or resume, with nothing appearing on the picture.
+                                            if (PlayerEngine.state.value.playing) quietPause = true
+                                            PlayerEngine.togglePlay()
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    lastTapUp = lifted.uptimeMillis
+                                    single = scope.launch {
+                                        delay(doubleTapMs)
+                                        lastTapUp = 0L
+                                        controlsVisible = !controlsVisible
                                     }
                                 }
                             }
-                        },
-                    )
+                        }
+                    }
                 }
                 .pointerInput(locked) {
                     if (locked) return@pointerInput

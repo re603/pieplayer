@@ -93,7 +93,9 @@ object PlayerEngine {
 
     // Jumps (see jump()): the most picture the engine may have to rebuild for a jump to stay exact, how
     // long a jump waits for the full-picture lookup, and how far past a full picture the engine is sent.
-    private const val EXACT_MAX_REBUILD_MS = 2_000L
+    // (On a Galaxy A73 a 1080p film costs about 0.27 s of waiting per second of picture rebuilt.)
+    private const val EXACT_MAX_REBUILD_MS = 1_000L
+    private const val SKIP_RUN_MS = 1_000L       // skips closer together than this count as one run
     private const val KEY_FRAME_WAIT_MS = 60L
     private const val KEY_FRAME_MARGIN_MS = 300L
 
@@ -150,6 +152,8 @@ object PlayerEngine {
     /** Where the current video's full pictures are (see [KeyFrames]); null until known, or if it cannot be told. */
     private var keyFrames: KeyFrames? = null
     private var jumpCount = 0
+    private var skipAskedAt = 0L    // when the last skip was asked for, and the spot it was aiming at
+    private var skipAimedAt = 0L
     private var lastSaveAt = 0L
     private var pendingAudioTrack = Progress.TRACK_UNSET
     private var pendingSubTrack = Progress.TRACK_UNSET
@@ -759,10 +763,24 @@ object PlayerEngine {
     }
 
     /** Jumps to a spot picked on the seek line (or asked for by a headset or the notification). */
-    fun seekTo(ms: Long) = jump(ms, skipFrom = null)
+    fun seekTo(ms: Long) {
+        skipAskedAt = 0
+        jump(ms, skipBy = null)
+    }
 
-    /** Skips forward or back from where the file is now (double tap, skip buttons). */
-    fun seekBy(deltaMs: Long) = jump(_position.value + deltaMs, skipFrom = _position.value)
+    /**
+     * Skips forward or back from where the file is now (double tap, skip buttons). Skips in quick
+     * succession add up from the spot the run was aiming at, not from where each one happened to land,
+     * so four taps move about 40 seconds however far apart the file's full pictures are.
+     */
+    fun seekBy(deltaMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val from = if (now - skipAskedAt < SKIP_RUN_MS) skipAimedAt else _position.value
+        val max = _state.value.durationMs.let { if (it > 0) (it - 500).coerceAtLeast(0) else Long.MAX_VALUE }
+        skipAimedAt = (from + deltaMs).coerceIn(0, max)
+        skipAskedAt = now
+        jump(skipAimedAt, skipBy = deltaMs)
+    }
 
     /**
      * Showing an exact spot means rebuilding the picture from the last full picture before it, which in a
@@ -771,7 +789,7 @@ object PlayerEngine {
      * the skip for a skip (a 10 second skip lands 5 to 15 seconds away) and 1.5 % of the seek line for a
      * spot picked there. Where the exact spot is cheap, or no full picture is close, the jump stays exact.
      */
-    private fun jump(ms: Long, skipFrom: Long?) {
+    private fun jump(ms: Long, skipBy: Long?) {
         val p = player ?: return
         val st = _state.value
         if (st.entry == null || st.error != null) return
@@ -782,6 +800,7 @@ object PlayerEngine {
             return
         }
         val count = ++jumpCount
+        val from = _position.value
         _position.value = target
         seekGuardUntil = SystemClock.elapsedRealtime() + 800
         val index = keyFrames
@@ -789,7 +808,9 @@ object PlayerEngine {
             land(p, target, onFullPicture = false)
             return
         }
-        val slack = if (skipFrom != null) kotlin.math.abs(target - skipFrom) / 2 else st.durationMs * 15 / 1000
+        val slack = if (skipBy != null) kotlin.math.abs(skipBy) / 2 else st.durationMs * 15 / 1000
+        // A skip must really move the way it was asked to.
+        fun rightWay(ms: Long) = skipBy == null || (if (skipBy > 0) ms > from + 1000 else ms < from - 1000)
         var landed = false
         fun finish(around: LongArray?) {
             if (landed) return
@@ -798,7 +819,7 @@ object PlayerEngine {
             val before = around?.get(0) ?: -1
             val after = around?.get(1) ?: -1
             val full = if (before < 0 || target - before <= EXACT_MAX_REBUILD_MS) null else {
-                listOf(before, after).filter { it >= 0 && kotlin.math.abs(it - target) <= slack }
+                listOf(before, after).filter { it >= 0 && kotlin.math.abs(it - target) <= slack && rightWay(it) }
                     .minByOrNull { kotlin.math.abs(it - target) }
             }
             if (full != null) land(p, full, onFullPicture = true) else land(p, target, onFullPicture = false)
