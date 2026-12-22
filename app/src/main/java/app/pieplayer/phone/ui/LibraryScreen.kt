@@ -69,6 +69,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -173,12 +175,18 @@ fun LibraryScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listEnd = navBottom + if (playerState.entry != null) 136.dp else 16.dp
 
+    // Same small gap on both sides. Only on a phone whose camera sits where the top bar is (a corner
+    // camera, a wide notch) does the page move in, equally on both sides.
+    val headerBottom = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 104.dp.roundToPx() }
+    val cameraGap = with(LocalDensity.current) { rememberSideCameras().gapFor(0, headerBottom).toDp() }
+
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = cameraGap)
     ) {
         when {
             searching -> SearchBar(
