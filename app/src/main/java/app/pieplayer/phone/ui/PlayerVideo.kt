@@ -1,6 +1,7 @@
 package app.pieplayer.phone.ui
 
 import androidx.activity.compose.BackHandler
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationExceptio
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -434,6 +437,12 @@ private fun VideoControls(
 ) {
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.3f))
 
+    // Upright, the top row keeps clear of the screen's edge: it sits below the camera, and on a phone with no
+    // camera in the screen it still leaves the height of the strip where the clock normally is.
+    val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val topEdge = WindowInsets.displayCutout.only(WindowInsetsSides.Vertical)
+        .union(WindowInsets(top = if (upright) 24.dp else 0.dp))
+
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         if (!scrubbing) {
             // top: shrink arrow, name, subtitles, settings
@@ -441,7 +450,7 @@ private fun VideoControls(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical))
+                    .windowInsetsPadding(topEdge)
                     .padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
