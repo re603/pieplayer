@@ -437,11 +437,13 @@ private fun VideoControls(
 ) {
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.3f))
 
-    // Upright, the top row keeps clear of the screen's edge: it sits below the camera, and on a phone with no
-    // camera in the screen it still leaves a little room above the title.
+    // The controls keep clear of the camera wherever it is. Upright, the top row sits below it, and on a phone
+    // with no camera in the screen it still leaves a little room above the title. Sideways, the camera is on a
+    // side edge and both sides leave the same room for it.
     val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     val topEdge = WindowInsets.displayCutout.only(WindowInsetsSides.Vertical)
         .union(WindowInsets(top = if (upright) 16.dp else 0.dp))
+    val sides = cameraSides()
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         if (!scrubbing) {
@@ -450,7 +452,7 @@ private fun VideoControls(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(topEdge)
+                    .windowInsetsPadding(topEdge.union(sides))
                     .padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -527,7 +529,7 @@ private fun VideoControls(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical).union(sides))
                 .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
         ) {
             if (!scrubbing) {

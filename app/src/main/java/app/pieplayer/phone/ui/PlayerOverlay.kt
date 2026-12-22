@@ -105,11 +105,10 @@ fun PlayerOverlay(
     val miniW = with(density) { (if (upright) 122.dp else 192.dp).toPx() }
     val miniH = with(density) { (if (upright) 216.dp else 108.dp).toPx() }
     val margin = with(density) { 12.dp.toPx() }
-    // Keep the small player clear of the phone's own buttons. The camera cut-out only counts at the bottom:
-    // side gaps are the same on the left and the right, whichever way the phone is turned.
+    // Keep the small player clear of the phone's own buttons and of the camera, the same as the lists behind it.
     val edges = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val edgeBottom = edges.getBottom(density)
-    val edgeRight = WindowInsets.systemBars.getRight(density, LocalLayoutDirection.current)
+    val edgeRight = WindowInsets.systemBars.union(cameraSides()).getRight(density, LocalLayoutDirection.current)
 
     BackHandler(enabled = full && !inPip) { onBack() }
 
