@@ -91,6 +91,12 @@ object PlayerEngine {
     const val ACTION_CLOSE = "app.pieplayer.phone.CLOSE"
     private const val LONG_AUDIO_MS = 10 * 60 * 1000L
 
+    // Jumps (see jump()): the most picture the engine may have to rebuild for a jump to stay exact, how
+    // long a jump waits for the full-picture lookup, and how far past a full picture the engine is sent.
+    private const val EXACT_MAX_REBUILD_MS = 2_000L
+    private const val KEY_FRAME_WAIT_MS = 60L
+    private const val KEY_FRAME_MARGIN_MS = 300L
+
     private lateinit var app: Application
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -138,6 +144,12 @@ object PlayerEngine {
     private var loadStartedAt = 0L
     private var firstOutputLogged = false
     private var seekGuardUntil = 0L
+    private var seekAskedAt = 0L
+    private var seekAskedTarget = 0L
+
+    /** Where the current video's full pictures are (see [KeyFrames]); null until known, or if it cannot be told. */
+    private var keyFrames: KeyFrames? = null
+    private var jumpCount = 0
     private var lastSaveAt = 0L
     private var pendingAudioTrack = Progress.TRACK_UNSET
     private var pendingSubTrack = Progress.TRACK_UNSET
@@ -363,6 +375,8 @@ object PlayerEngine {
     }
 
     private fun closeFd() {
+        keyFrames?.close()
+        keyFrames = null
         runCatching { mediaFd?.close() }
         mediaFd = null
     }
@@ -496,7 +510,15 @@ object PlayerEngine {
         updateSession()
         updateService()
 
-        if (entry.isAudio) loadArt(entry, loadId) else loadSubtitleFiles(entry, loadId)
+        if (entry.isAudio) loadArt(entry, loadId) else {
+            loadSubtitleFiles(entry, loadId)
+            KeyFrames.open(app, entry) { found ->
+                main.post {
+                    if (found != null && _state.value.loadId == loadId && player != null) keyFrames = found
+                    else found?.close()
+                }
+            }
+        }
     }
 
     private var deferredPlayLoadId = -1
@@ -573,6 +595,13 @@ object PlayerEngine {
             MediaPlayer.Event.TimeChanged -> {
                 val t = e.timeChanged
                 if (t > 0) startedOk = true
+                if (seekAskedAt != 0L) {
+                    val took = SystemClock.elapsedRealtime() - seekAskedAt
+                    if (took > 30 && kotlin.math.abs(t - seekAskedTarget) < 2_000) {
+                        Log.d(TAG, "jump to $seekAskedTarget ms: playing again at $t after $took ms")
+                        seekAskedAt = 0
+                    }
+                }
                 if (!firstOutputLogged && t > 0) {
                     firstOutputLogged = true
                     Log.d(TAG, "playing after ${SystemClock.elapsedRealtime() - loadStartedAt} ms: ${_state.value.entry?.name}")
@@ -729,7 +758,20 @@ object PlayerEngine {
         load(startOver = true)
     }
 
-    fun seekTo(ms: Long) {
+    /** Jumps to a spot picked on the seek line (or asked for by a headset or the notification). */
+    fun seekTo(ms: Long) = jump(ms, skipFrom = null)
+
+    /** Skips forward or back from where the file is now (double tap, skip buttons). */
+    fun seekBy(deltaMs: Long) = jump(_position.value + deltaMs, skipFrom = _position.value)
+
+    /**
+     * Showing an exact spot means rebuilding the picture from the last full picture before it, which in a
+     * film can be 10 seconds of work: the jump visibly waits. So when the exact spot would be slow and a
+     * full picture lies close enough, the jump lands on that one and shows at once. "Close enough" is half
+     * the skip for a skip (a 10 second skip lands 5 to 15 seconds away) and 1.5 % of the seek line for a
+     * spot picked there. Where the exact spot is cheap, or no full picture is close, the jump stays exact.
+     */
+    private fun jump(ms: Long, skipFrom: Long?) {
         val p = player ?: return
         val st = _state.value
         if (st.entry == null || st.error != null) return
@@ -739,13 +781,43 @@ object PlayerEngine {
             load(startAtMs = target)
             return
         }
-        p.setTime(target, false)
+        val count = ++jumpCount
         _position.value = target
+        seekGuardUntil = SystemClock.elapsedRealtime() + 800
+        val index = keyFrames
+        if (index == null) {
+            land(p, target, onFullPicture = false)
+            return
+        }
+        val slack = if (skipFrom != null) kotlin.math.abs(target - skipFrom) / 2 else st.durationMs * 15 / 1000
+        var landed = false
+        fun finish(around: LongArray?) {
+            if (landed) return
+            landed = true
+            if (count != jumpCount || player !== p) return   // a newer jump or another file took over
+            val before = around?.get(0) ?: -1
+            val after = around?.get(1) ?: -1
+            val full = if (before < 0 || target - before <= EXACT_MAX_REBUILD_MS) null else {
+                listOf(before, after).filter { it >= 0 && kotlin.math.abs(it - target) <= slack }
+                    .minByOrNull { kotlin.math.abs(it - target) }
+            }
+            if (full != null) land(p, full, onFullPicture = true) else land(p, target, onFullPicture = false)
+        }
+        index.around(target) { around -> main.post { finish(around) } }
+        main.postDelayed({ finish(null) }, KEY_FRAME_WAIT_MS)   // never hold a jump up for the lookup
+    }
+
+    private fun land(p: MediaPlayer, ms: Long, onFullPicture: Boolean) {
+        // A little past the full picture, so a small difference in how the two readers count time
+        // cannot make the engine pick the full picture before it.
+        if (onFullPicture) p.setTime(ms + KEY_FRAME_MARGIN_MS, true) else p.setTime(ms, false)
+        seekAskedAt = SystemClock.elapsedRealtime()
+        seekAskedTarget = ms
+        Log.d(TAG, "jump to $ms ms" + if (onFullPicture) " (full picture)" else " (exact)")
+        _position.value = ms
         seekGuardUntil = SystemClock.elapsedRealtime() + 800
         updateSession()
     }
-
-    fun seekBy(deltaMs: Long) = seekTo(_position.value + deltaMs)
 
     fun next() {
         if (!hasNext()) return
