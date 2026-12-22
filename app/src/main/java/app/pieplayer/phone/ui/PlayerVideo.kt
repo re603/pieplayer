@@ -438,10 +438,10 @@ private fun VideoControls(
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.3f))
 
     // Upright, the top row keeps clear of the screen's edge: it sits below the camera, and on a phone with no
-    // camera in the screen it still leaves the height of the strip where the clock normally is.
+    // camera in the screen it still leaves a little room above the title.
     val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     val topEdge = WindowInsets.displayCutout.only(WindowInsetsSides.Vertical)
-        .union(WindowInsets(top = if (upright) 24.dp else 0.dp))
+        .union(WindowInsets(top = if (upright) 16.dp else 0.dp))
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         if (!scrubbing) {
