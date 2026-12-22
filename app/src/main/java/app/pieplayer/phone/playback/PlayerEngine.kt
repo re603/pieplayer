@@ -43,6 +43,7 @@ import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 data class TrackInfo(val id: Int, val name: String)
@@ -93,9 +94,10 @@ object PlayerEngine {
 
     // Jumps (see jump()): the most picture the engine may have to rebuild for a jump to stay exact, how
     // long a jump waits for the full-picture lookup, and how far past a full picture the engine is sent.
-    // (On a Galaxy A73 a 1080p film costs about 0.27 s of waiting per second of picture rebuilt.)
+    // (On a mid-range phone's video chip a 1080p film costs about 0.27 s of waiting per second rebuilt.)
     private const val EXACT_MAX_REBUILD_MS = 1_000L
     private const val SKIP_RUN_MS = 1_000L       // skips closer together than this count as one run
+    private const val INDEX_WAIT_MS = 250L       // the longest a file's start waits for its index
     private const val KEY_FRAME_WAIT_MS = 60L
     private const val KEY_FRAME_MARGIN_MS = 300L
 
@@ -151,6 +153,7 @@ object PlayerEngine {
 
     /** Where the current video's full pictures are (see [KeyFrames]); null until known, or if it cannot be told. */
     private var keyFrames: KeyFrames? = null
+    private var quickJumps = false  // this file's picture is decoded by the engine itself: exact jumps are quick
     private var jumpCount = 0
     private var skipAskedAt = 0L    // when the last skip was asked for, and the spot it was aiming at
     private var skipAimedAt = 0L
@@ -437,6 +440,8 @@ object PlayerEngine {
         }
         runCatching { p.stop() }
         closeFd()
+        // Reads the file's index: what kind of picture it holds, and where its full pictures are.
+        val opening = if (entry.isAudio) null else KeyFrames.open(app, entry)
 
         startedOk = false
         seekGuardUntil = 0
@@ -458,6 +463,7 @@ object PlayerEngine {
             createMedia(entry)
         } catch (e: Exception) {
             Log.w(TAG, "cannot open ${entry.name}", e)
+            opening?.thenAccept { it?.close() }
             _state.value = PlayerState(
                 entry = entry, audioOnly = entry.isAudio, error = OPEN_ERROR_TEXT, loadId = old.loadId + 1,
                 hasNext = hasNext(), hasPrevious = index > 0,
@@ -465,6 +471,14 @@ object PlayerEngine {
             updateSession()
             return
         }
+        // An everyday video is decoded by the engine itself, not by the phone's video chip: exact jumps
+        // are then several times quicker (see KeyFrames.lightToDecode). The index is normally read in a
+        // few hundredths of a second; if it is not there in time the file plays on the chip as before.
+        val fileIndex = opening?.let { runCatching { it.get(INDEX_WAIT_MS, TimeUnit.MILLISECONDS) }.getOrNull() }
+        quickJumps = fileIndex?.lightToDecode(entry.sizeBytes, entry.durationMs) == true
+        if (quickJumps) media.setHWDecoderEnabled(false, false)
+        if (opening != null) Log.d(TAG, "index after ${SystemClock.elapsedRealtime() - loadStartedAt} ms" +
+            (if (fileIndex == null) " (none)" else "") + ", picture decoded by " + if (quickJumps) "the engine" else "the chip")
         if (resumeAt > 0) media.addOption(":start-time=" + String.format(Locale.US, "%.3f", resumeAt / 1000.0))
         if (startPaused) media.addOption(":start-paused")
         // How far ahead the engine reads a file. Its Android wrapper would set 1.5 s, and on every speed
@@ -516,7 +530,7 @@ object PlayerEngine {
 
         if (entry.isAudio) loadArt(entry, loadId) else {
             loadSubtitleFiles(entry, loadId)
-            KeyFrames.open(app, entry) { found ->
+            opening?.thenAccept { found ->
                 main.post {
                     if (found != null && _state.value.loadId == loadId && player != null) keyFrames = found
                     else found?.close()
@@ -765,13 +779,13 @@ object PlayerEngine {
     /** Jumps to a spot picked on the seek line (or asked for by a headset or the notification). */
     fun seekTo(ms: Long) {
         skipAskedAt = 0
-        jump(ms, skipBy = null)
+        jump(ms, exact = false)
     }
 
     /**
-     * Skips forward or back from where the file is now (double tap, skip buttons). Skips in quick
-     * succession add up from the spot the run was aiming at, not from where each one happened to land,
-     * so four taps move about 40 seconds however far apart the file's full pictures are.
+     * Skips forward or back (double tap, skip buttons): always by exactly the amount asked, and at once.
+     * Skips in quick succession add up from the spot the last one asked for, since the engine may not have
+     * got there yet: three taps are 30 seconds.
      */
     fun seekBy(deltaMs: Long) {
         val now = SystemClock.elapsedRealtime()
@@ -779,17 +793,18 @@ object PlayerEngine {
         val max = _state.value.durationMs.let { if (it > 0) (it - 500).coerceAtLeast(0) else Long.MAX_VALUE }
         skipAimedAt = (from + deltaMs).coerceIn(0, max)
         skipAskedAt = now
-        jump(skipAimedAt, skipBy = deltaMs)
+        jump(skipAimedAt, exact = true)
     }
 
     /**
      * Showing an exact spot means rebuilding the picture from the last full picture before it, which in a
-     * film can be 10 seconds of work: the jump visibly waits. So when the exact spot would be slow and a
-     * full picture lies close enough, the jump lands on that one and shows at once. "Close enough" is half
-     * the skip for a skip (a 10 second skip lands 5 to 15 seconds away) and 1.5 % of the seek line for a
-     * spot picked there. Where the exact spot is cheap, or no full picture is close, the jump stays exact.
+     * film can be 10 seconds of work. Where the engine decodes the picture itself ([quickJumps]) that is
+     * quick, and every jump is exact. On the phone's video chip it can take seconds. A skip pays that,
+     * because a skip must be exact. A spot picked on the seek line cannot be aimed that finely anyway (a
+     * finger covers far more than a few seconds of a film), so there, when the exact spot would be slow,
+     * the jump lands on the full picture nearest to it, if one lies within 1.5 % of the line.
      */
-    private fun jump(ms: Long, skipBy: Long?) {
+    private fun jump(ms: Long, exact: Boolean) {
         val p = player ?: return
         val st = _state.value
         if (st.entry == null || st.error != null) return
@@ -800,17 +815,14 @@ object PlayerEngine {
             return
         }
         val count = ++jumpCount
-        val from = _position.value
         _position.value = target
         seekGuardUntil = SystemClock.elapsedRealtime() + 800
         val index = keyFrames
-        if (index == null) {
+        if (exact || quickJumps || index == null) {
             land(p, target, onFullPicture = false)
             return
         }
-        val slack = if (skipBy != null) kotlin.math.abs(skipBy) / 2 else st.durationMs * 15 / 1000
-        // A skip must really move the way it was asked to.
-        fun rightWay(ms: Long) = skipBy == null || (if (skipBy > 0) ms > from + 1000 else ms < from - 1000)
+        val slack = st.durationMs * 15 / 1000
         var landed = false
         fun finish(around: LongArray?) {
             if (landed) return
@@ -819,7 +831,7 @@ object PlayerEngine {
             val before = around?.get(0) ?: -1
             val after = around?.get(1) ?: -1
             val full = if (before < 0 || target - before <= EXACT_MAX_REBUILD_MS) null else {
-                listOf(before, after).filter { it >= 0 && kotlin.math.abs(it - target) <= slack && rightWay(it) }
+                listOf(before, after).filter { it >= 0 && kotlin.math.abs(it - target) <= slack }
                     .minByOrNull { kotlin.math.abs(it - target) }
             }
             if (full != null) land(p, full, onFullPicture = true) else land(p, target, onFullPicture = false)
