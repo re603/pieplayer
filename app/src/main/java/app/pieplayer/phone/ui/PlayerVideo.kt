@@ -437,12 +437,12 @@ private fun VideoControls(
 ) {
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.3f))
 
-    // The controls keep clear of the camera wherever it is. Upright, the top row sits below it, and on a phone
-    // with no camera in the screen it still leaves a little room above the title. Sideways, the camera is on a
-    // side edge and both sides leave the same room for it.
+    // The controls keep clear of the camera wherever it is. Upright, the top row sits below it. Sideways, the
+    // camera is on a side edge and both sides leave the same room for it. Either way the title never sits right
+    // at the top edge of the screen: it keeps a little room, less sideways because the screen is much shorter.
     val upright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     val topEdge = WindowInsets.displayCutout.only(WindowInsetsSides.Vertical)
-        .union(WindowInsets(top = if (upright) 16.dp else 0.dp))
+        .union(WindowInsets(top = if (upright) 16.dp else 8.dp))
     val sides = cameraSides()
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
