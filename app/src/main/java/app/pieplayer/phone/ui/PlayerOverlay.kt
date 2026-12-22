@@ -212,14 +212,6 @@ fun PlayerOverlay(
                 strokeWidth = 3.dp,
             )
         }
-        if (st.preparing && st.error == null && expanded) {
-            Text(
-                "Getting ready for first use…",
-                color = Color.White,
-                fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.Center).graphicsLayer { translationY = 72.dp.toPx() },
-            )
-        }
     }
 }
 

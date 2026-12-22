@@ -73,7 +73,10 @@ data class PlayerState(
     val error: String? = null,
     val art: Bitmap? = null,
     val loadId: Int = 0,
-    /** True only while the engine does its one-time setup right after the app was installed. */
+    /**
+     * True while subtitles cannot be drawn yet: the engine is still doing its one-time setup right after
+     * the app was installed, and this file plays on the quick engine meanwhile.
+     */
     val preparing: Boolean = false,
 )
 
@@ -99,7 +102,20 @@ object PlayerEngine {
     @Volatile private var warmVlc: LibVLC? = null
     @Volatile private var warmFontSize = 0
     @Volatile private var warmingUp = true
-    private var pendingLoad: (() -> Unit)? = null
+
+    /**
+     * True while the current player is the quick first-use engine. Right after installing, the full engine
+     * needs many seconds to index the phone's fonts for subtitles. A file opened in that time plays at once
+     * on an engine with subtitles switched off entirely; the full engine takes over at the next file, or
+     * straight away (the file restarts at the same spot) when the file has subtitles to show.
+     */
+    private var quickEngine = false
+
+    /** The subtitle the viewer picked while on the quick engine (-1 = off), or null if they left it alone. */
+    private var quickSubChoice: Int? = null
+
+    /** The viewer opened a subtitle file while on the quick engine: show it as soon as the full engine runs. */
+    private var quickManualSub = false
     private var mediaFd: ParcelFileDescriptor? = null
     private var layout: VLCVideoLayout? = null
     private var viewsAttached = false
@@ -235,16 +251,60 @@ object PlayerEngine {
         Log.d(TAG, "engine ready after ${SystemClock.elapsedRealtime() - t0} ms")
         main.post {
             warmingUp = false
-            pendingLoad?.invoke()
-            pendingLoad = null
+            onFullEngineReady()
         }
     }
 
-    private fun engineOptions(fontSize: Int) = arrayListOf(
+    /** The one-time setup has finished while a file may already be playing on the quick engine. */
+    private fun onFullEngineReady() {
+        if (!quickEngine) return
+        val st = _state.value
+        when {
+            st.entry == null || st.error != null -> releasePlayer()
+            wantsSubtitles(st) -> switchToFullEngine()
+            // Nothing to draw: carry on undisturbed. The next file starts on the full engine.
+            else -> _state.update { it.copy(preparing = false) }
+        }
+    }
+
+    /**
+     * The quick engine cannot say which subtitle would come on by itself, so any file that has subtitles
+     * counts, unless the viewer already chose "Off" for it.
+     */
+    private fun wantsSubtitles(st: PlayerState): Boolean {
+        if (st.audioOnly || st.ended) return false
+        if (quickManualSub) return true
+        val choice = quickSubChoice
+        return if (choice != null) choice != -1 else st.subTracks.isNotEmpty()
+    }
+
+    /**
+     * Restarts the current file at the same spot on the full engine, which can draw subtitles.
+     * A video only switches while its screen is there: started without one it would have no picture.
+     * If the screen is away (another app on top, a file being picked), [attach] does it on return.
+     */
+    private fun switchToFullEngine() {
+        val st = _state.value
+        if (!quickEngine || warmingUp || st.entry == null) return
+        if (!st.audioOnly && layout == null) return
+        Log.d(TAG, "switching to the full engine at ${_position.value} ms")
+        saveProgress()
+        val pos = _position.value
+        val wasPlaying = st.playing
+        val showOpenedFile = quickManualSub
+        releasePlayer()
+        load(startAtMs = pos, startPaused = !wasPlaying, autoSubtitle = showOpenedFile)
+    }
+
+    private fun engineOptions(fontSize: Int, quick: Boolean = false) = arrayListOf(
         "--audio-time-stretch",              // speed changes keep the pitch
         "--no-sub-autodetect-file",          // we look for subtitle files ourselves
         "--freetype-rel-fontsize=$fontSize",
-    )
+    ).apply {
+        // Load no subtitle text drawer at all, so the engine never waits for the font index that is still
+        // being built ("none" is the engine's own word for "no module"; this build has no dummy drawer).
+        if (quick) add("--text-renderer=none")
+    }
 
     // ---------------------------------------------------------------- engine lifetime
 
@@ -258,6 +318,17 @@ object PlayerEngine {
     private fun ensurePlayer(): MediaPlayer {
         player?.let { return it }
         val fontSize = fontSizeOption()
+        if (warmingUp) {
+            val quick = LibVLC(app, engineOptions(fontSize, quick = true))
+            val p = MediaPlayer(quick)
+            p.setEventListener { event -> onEvent(event) }
+            libVlc = quick
+            player = p
+            quickEngine = true
+            layout?.let { attachViewsTo(p, it) }
+            Log.d(TAG, "first use: starting on the quick engine")
+            return p
+        }
         var vlc = warmVlc
         warmVlc = null
         if (vlc != null && warmFontSize != fontSize) {
@@ -283,6 +354,9 @@ object PlayerEngine {
         runCatching { libVlc?.release() }
         player = null
         libVlc = null
+        quickEngine = false
+        quickSubChoice = null
+        quickManualSub = false
         viewsAttached = false
         videoOffForBackground = false
         closeFd()
@@ -332,23 +406,17 @@ object PlayerEngine {
 
     private fun load(
         startOver: Boolean = false, startAtMs: Long? = null, startPaused: Boolean = false, expectScreen: Boolean = false,
-        repeat: Boolean = false,
+        repeat: Boolean = false, autoSubtitle: Boolean = false,
     ) {
         val entry = playlist.getOrNull(index) ?: return
         val old = _state.value
-        if (warmingUp) {
-            // First seconds after the very first start: the engine is still getting ready. Show the file
-            // as loading and start it the moment the engine is available.
-            _state.value = PlayerState(
-                entry = entry, playing = !startPaused, buffering = true, audioOnly = entry.isAudio,
-                durationMs = entry.durationMs, speed = old.speed, scale = old.scale,
-                hasNext = hasNext(), hasPrevious = index > 0, loadId = old.loadId + 1,
-                preparing = true,
-            )
-            pendingLoad = { load(startOver, startAtMs, startPaused, expectScreen) }
-            return
-        }
+        // The full engine became ready while the previous file played on the quick one: use it from here on.
+        if (quickEngine && !warmingUp) releasePlayer()
         val p = ensurePlayer()
+        if (quickEngine && entry.key != old.entry?.key) {
+            quickSubChoice = null
+            quickManualSub = false
+        }
         runCatching { p.stop() }
         closeFd()
 
@@ -358,7 +426,7 @@ object PlayerEngine {
         firstOutputLogged = false
         val saved = ProgressStore.get(entry.key)
         pendingAudioTrack = saved?.audioTrack ?: Progress.TRACK_UNSET
-        pendingSubTrack = saved?.subTrack ?: Progress.TRACK_UNSET
+        pendingSubTrack = if (autoSubtitle) Progress.TRACK_UNSET else saved?.subTrack ?: Progress.TRACK_UNSET
 
         val resumeAt = when {
             startAtMs != null -> startAtMs
@@ -385,6 +453,8 @@ object PlayerEngine {
         // change (also holding for 2x) all sound read ahead is thrown away: about a second of silence.
         // With 0.3 s, the engine's usual value for local files, that gap is about a quarter of a second.
         media.addOption(":file-caching=$FILE_CACHING_MS")
+        // Subtitles stay off on the quick engine: styled subtitles would make it wait for the font index too.
+        if (quickEngine) media.addOption(":no-spu")
         // Loop: the playback library repeats the file itself, which has no black blink between rounds.
         // A file opened through another app's link cannot be rewound that way; it is reloaded each round instead.
         mediaRepeats = Prefs.loop.value && mediaFd == null
@@ -411,6 +481,7 @@ object PlayerEngine {
             videoHeight = if (repeat) old.videoHeight else 0,
             hasPrevious = index > 0,
             loadId = loadId,
+            preparing = quickEngine,
         )
         requestFocus()
         if (expectScreen && !entry.isAudio && !viewsAttached) {
@@ -458,7 +529,8 @@ object PlayerEngine {
             val p = player ?: return@launch
             // Pick one automatically unless the viewer made a subtitle choice for this file before:
             // the last hand-picked file if there is one, otherwise the first file found next to the video.
-            val auto = pendingSubTrack == Progress.TRACK_UNSET
+            // (Never on the quick engine, where subtitles stay off.)
+            val auto = pendingSubTrack == Progress.TRACK_UNSET && !quickEngine
             val selectIndex = if (manual.isNotEmpty()) files.lastIndex else 0
             files.forEachIndexed { i, path ->
                 runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), auto && i == selectIndex) }
@@ -527,6 +599,9 @@ object PlayerEngine {
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> {
                 refreshTracks()
                 refreshVideo()
+                // A subtitle came on (a file next to the video, or one opened by hand) after the one-time
+                // setup finished, while this file still runs on the quick engine.
+                if (quickEngine && !warmingUp && wantsSubtitles(_state.value)) main.post { switchToFullEngine() }
             }
         }
         if (p.isReleased) return
@@ -570,12 +645,15 @@ object PlayerEngine {
         }
         if (pendingSubTrack != Progress.TRACK_UNSET && subs.isNotEmpty()) {
             if (pendingSubTrack == -1 || subs.any { it.id == pendingSubTrack }) {
-                if (p.spuTrack != pendingSubTrack) p.setSpuTrack(pendingSubTrack)
+                // On the quick engine a choice remembered from before is only noted; the full engine applies it.
+                if (quickEngine) quickSubChoice = quickSubChoice ?: pendingSubTrack
+                else if (p.spuTrack != pendingSubTrack) p.setSpuTrack(pendingSubTrack)
                 pendingSubTrack = Progress.TRACK_UNSET
             }
         }
+        val shownSub = if (quickEngine) quickSubChoice ?: -1 else p.spuTrack
         _state.update {
-            it.copy(audioTracks = audio, audioTrack = p.audioTrack, subTracks = subs, subTrack = p.spuTrack)
+            it.copy(audioTracks = audio, audioTrack = p.audioTrack, subTracks = subs, subTrack = shownSub)
         }
     }
 
@@ -719,6 +797,16 @@ object PlayerEngine {
 
     fun setSubTrack(id: Int) {
         val p = player ?: return
+        if (quickEngine) {
+            // Remember the choice; it is applied when the file moves to the full engine, which happens
+            // now if the one-time setup has finished, and the moment it finishes otherwise.
+            quickSubChoice = id
+            quickManualSub = false
+            _state.update { it.copy(subTrack = id) }
+            saveProgress()
+            if (id != -1 && !warmingUp) switchToFullEngine()
+            return
+        }
         p.setSpuTrack(id)
         _state.update { it.copy(subTrack = id) }
         saveProgress()
@@ -766,7 +854,11 @@ object PlayerEngine {
         }
         manualSubtitles = manualSubtitles + path
         pendingSubTrack = Progress.TRACK_UNSET
-        runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), true) }
+        if (quickEngine) {
+            quickSubChoice = null
+            quickManualSub = true
+        }
+        runCatching { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(path)), !quickEngine) }
     }
 
     /** Subtitle text size is fixed when the engine starts, so changing it restarts the file at the same spot. */
@@ -793,7 +885,6 @@ object PlayerEngine {
     /** Closes the current file completely. */
     fun stop() {
         saveProgress()
-        pendingLoad = null
         deferredPlayLoadId = -1
         resumeOnFocusGain = false
         player?.let { p -> runCatching { p.stop() } }
@@ -826,6 +917,11 @@ object PlayerEngine {
         layout = l
         val p = player ?: return
         if (viewsAttached) return
+        // The one-time setup finished while the screen was away and this file has subtitles to show.
+        if (quickEngine && !warmingUp && wantsSubtitles(_state.value)) {
+            switchToFullEngine()
+            return
+        }
         attachViewsTo(p, l)
         val st = _state.value
         if (videoOffForBackground) {
@@ -906,7 +1002,12 @@ object PlayerEngine {
                 updated = System.currentTimeMillis(),
                 finished = done,
                 audioTrack = if (st.audioTracks.isNotEmpty()) st.audioTrack else before?.audioTrack ?: Progress.TRACK_UNSET,
-                subTrack = if (st.subTracks.isNotEmpty()) st.subTrack else before?.subTrack ?: Progress.TRACK_UNSET,
+                subTrack = when {
+                    // On the quick engine "no subtitle showing" is not a choice the viewer made.
+                    quickEngine && quickSubChoice == null -> before?.subTrack ?: Progress.TRACK_UNSET
+                    st.subTracks.isNotEmpty() -> st.subTrack
+                    else -> before?.subTrack ?: Progress.TRACK_UNSET
+                },
             )
         )
     }

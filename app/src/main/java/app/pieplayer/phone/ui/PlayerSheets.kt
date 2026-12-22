@@ -332,6 +332,14 @@ private fun ColumnScope.SpeedPage(st: PlayerState) {
 @Composable
 private fun SubtitlesPage(st: PlayerState, onPickSubtitle: () -> Unit) {
     val subtitleSize by Prefs.subtitleSize.collectAsState()
+    if (st.preparing) {
+        // Only in the first seconds after installing: the phone's fonts are still being read.
+        Text(
+            "First-time setup: subtitles appear in a few seconds.",
+            color = PlayerColors.textDim, fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+        )
+    }
     ChoiceRow("Off", st.subTrack == -1) { PlayerEngine.setSubTrack(-1) }
     st.subTracks.forEach { track ->
         ChoiceRow(track.name, track.id == st.subTrack) { PlayerEngine.setSubTrack(track.id) }
