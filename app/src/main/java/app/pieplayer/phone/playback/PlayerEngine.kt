@@ -97,7 +97,9 @@ object PlayerEngine {
     // (On a mid-range phone's video chip a 1080p film costs about 0.27 s of waiting per second rebuilt.)
     private const val EXACT_MAX_REBUILD_MS = 1_000L
     private const val SKIP_RUN_MS = 1_000L       // skips closer together than this count as one run
-    private const val INDEX_WAIT_MS = 250L       // the longest a file's start waits for its index
+    // The longest a file's start waits for its index. It is normally there in under 0.05 s; right after
+    // the app starts, on a slow phone, it can take a few tenths, and missing it means slow jumps all film long.
+    private const val INDEX_WAIT_MS = 500L
     private const val KEY_FRAME_WAIT_MS = 60L
     private const val KEY_FRAME_MARGIN_MS = 300L
 
