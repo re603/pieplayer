@@ -56,8 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -388,20 +386,7 @@ private fun VideoControls(
 ) {
     val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.3f))
 
-    // The rows keep the same small gap on both sides. Only on a phone whose camera sits where the top or
-    // bottom row is (a corner camera, a wide notch) do both rows move in, equally on both sides.
-    val cameras = rememberSideCameras()
-    val density = LocalDensity.current
-    val cutoutTop = WindowInsets.displayCutout.getTop(density)
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-        val screenH = constraints.maxHeight
-        val cameraGap = with(density) {
-            maxOf(
-                cameras.gapFor(0, cutoutTop + 64.dp.roundToPx()),
-                cameras.gapFor(screenH - 104.dp.roundToPx(), screenH),
-            ).toDp()
-        }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         if (!scrubbing) {
             // top: shrink arrow, name, subtitles, settings
             Row(
@@ -409,7 +394,6 @@ private fun VideoControls(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical))
-                    .padding(horizontal = cameraGap)
                     .padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -487,7 +471,6 @@ private fun VideoControls(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical))
-                .padding(horizontal = cameraGap)
                 .padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
         ) {
             if (!scrubbing) {
